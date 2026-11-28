@@ -6,6 +6,7 @@ import iuh.fit.laven.model.ColorStock;
 import iuh.fit.laven.model.Order;
 import iuh.fit.laven.model.ReturnRecord;
 import iuh.fit.laven.model.enums.OrderStatus;
+import iuh.fit.laven.model.enums.PromotionApplyType;
 import iuh.fit.laven.model.enums.ReturnReason;
 import iuh.fit.laven.model.enums.ReturnStatus;
 import iuh.fit.laven.model.enums.ReturnType;
@@ -41,6 +42,8 @@ public class StatisticsService {
     private static final int LOW_STOCK_THRESHOLD = 5;
     private static final int DEFAULT_TOP = 10;
     private static final int MAX_TOP = 50;
+    /** Số mã khuyến mãi dùng nhiều nhất hiển thị ở tab Khuyến mãi */
+    private static final int TOP_PROMOTION_CODES = 10;
 
     /** Đơn có thể có doanh thu khi chốt sổ (CANCELLED, DELIVERY_FAILED không có doanh thu) */
     private static final List<OrderStatus> REVENUE_STATUSES = List.of(OrderStatus.COMPLETED, OrderStatus.RETURNED);
@@ -127,6 +130,8 @@ public class StatisticsService {
                 .lowStocks(findLowStocks())
                 .orderCountByStatus(countOrdersByStatus())
                 .returnCosts(sumReturnCosts(start, end))
+                .stockByCategory(sumStockByCategory())
+                .promotionSummary(summarizePromotions(start, end))
                 .build();
     }
 
@@ -226,6 +231,143 @@ public class StatisticsService {
                         .stock(cs.getStock())
                         .build())
                 .toList();
+    }
+
+    /**
+     * Tổng tồn kho theo danh mục, tính tại thời điểm hiện tại.
+     * Tồn kho vẫn quản lý theo biến thể–màu (ColorStock); ở đây chỉ cộng lại để hiển thị.
+     * Chỉ tính sản phẩm và danh mục đang kinh doanh, giống phần "Sắp hết hàng".
+     */
+    private List<StatisticsResponse.CategoryStock> sumStockByCategory() {
+        List<Object[]> rows = entityManager.createQuery("""
+                SELECT c.categoryId, c.categoryName,
+                       COALESCE(SUM(cs.stock), 0),
+                       COUNT(cs),
+                       SUM(CASE WHEN cs.stock > 0 AND cs.stock <= :threshold THEN 1 ELSE 0 END),
+                       SUM(CASE WHEN cs.stock <= 0 THEN 1 ELSE 0 END)
+                FROM ColorStock cs
+                JOIN cs.variant v
+                JOIN v.product p
+                JOIN p.category c
+                WHERE p.status = true AND c.status = true
+                GROUP BY c.categoryId, c.categoryName
+                ORDER BY c.categoryName
+                """, Object[].class)
+                .setParameter("threshold", LOW_STOCK_THRESHOLD)
+                .getResultList();
+
+        return rows.stream()
+                .map(row -> StatisticsResponse.CategoryStock.builder()
+                        .categoryId((String) row[0])
+                        .categoryName((String) row[1])
+                        .totalStock(toLong(row[2]))
+                        .variantColorCount(toLong(row[3]))
+                        .lowStockCount(toLong(row[4]))
+                        .outOfStockCount(toLong(row[5]))
+                        .build())
+                .toList();
+    }
+
+    /**
+     * Thống kê khuyến mãi của tháng M, tính theo ngày đặt đơn (createdAt) và bỏ đơn đã hủy.
+     * Số tiền lấy từ giá trị đã lưu trong đơn lúc đặt (orderDiscount, shippingDiscount),
+     * nên sửa khuyến mãi sau này không làm đổi số liệu cũ.
+     * Khuyến mãi sản phẩm: OrderDetail chỉ lưu giá sau giảm, không lưu tiền giảm,
+     * nên chỉ đếm số lượng sản phẩm được giảm.
+     */
+    private StatisticsResponse.PromotionSummary summarizePromotions(LocalDateTime start, LocalDateTime end) {
+        // ---- Số chương trình / mã đang còn hiệu lực hôm nay ----
+        LocalDate today = LocalDate.now();
+        Map<PromotionApplyType, Long> activeByType = new EnumMap<>(PromotionApplyType.class);
+        for (PromotionApplyType type : PromotionApplyType.values()) {
+            activeByType.put(type, 0L);
+        }
+        List<Object[]> activeRows = entityManager.createQuery("""
+                SELECT p.applyType, COUNT(p) FROM Promotion p
+                WHERE p.status = true AND p.startDate <= :today AND p.endDate >= :today
+                GROUP BY p.applyType
+                """, Object[].class)
+                .setParameter("today", today)
+                .getResultList();
+        for (Object[] row : activeRows) {
+            activeByType.put((PromotionApplyType) row[0], toLong(row[1]));
+        }
+
+        // ---- Tiền giảm bằng mã đơn và mã phí ship trong tháng ----
+        Object[] totals = entityManager.createQuery("""
+                SELECT COALESCE(SUM(o.orderDiscount), 0), COALESCE(SUM(o.shippingDiscount), 0)
+                FROM Order o
+                WHERE o.createdAt >= :start AND o.createdAt < :end
+                  AND o.orderStatus <> :cancelled
+                """, Object[].class)
+                .setParameter("start", start)
+                .setParameter("end", end)
+                .setParameter("cancelled", OrderStatus.CANCELLED)
+                .getSingleResult();
+
+        // ---- Số sản phẩm được giảm bằng khuyến mãi sản phẩm trong tháng ----
+        Object[] productUsage = entityManager.createQuery("""
+                SELECT COALESCE(SUM(d.quantity), 0), COUNT(DISTINCT d.order.orderId)
+                FROM OrderDetail d
+                WHERE d.promotion IS NOT NULL
+                  AND d.order.createdAt >= :start AND d.order.createdAt < :end
+                  AND d.order.orderStatus <> :cancelled
+                """, Object[].class)
+                .setParameter("start", start)
+                .setParameter("end", end)
+                .setParameter("cancelled", OrderStatus.CANCELLED)
+                .getSingleResult();
+
+        return StatisticsResponse.PromotionSummary.builder()
+                .activeProductPromotionCount(activeByType.get(PromotionApplyType.PRODUCT))
+                .activeOrderCodeCount(activeByType.get(PromotionApplyType.ORDER))
+                .activeShippingCodeCount(activeByType.get(PromotionApplyType.SHIPPING))
+                .orderDiscountTotal(toLong(totals[0]))
+                .shippingDiscountTotal(toLong(totals[1]))
+                .productDiscountedQuantity(toLong(productUsage[0]))
+                .productDiscountedOrderCount(toLong(productUsage[1]))
+                .topCodes(findTopPromotionCodes(start, end))
+                .build();
+    }
+
+    /** Mã giảm đơn và mã phí ship được dùng nhiều nhất trong tháng (mỗi đơn dùng mã = 1 lượt). */
+    private List<StatisticsResponse.PromotionUsage> findTopPromotionCodes(LocalDateTime start, LocalDateTime end) {
+        String jpql = """
+                SELECT p.promotionId, p.code, p.name, p.applyType, COUNT(o), COALESCE(SUM(o.%s), 0)
+                FROM Order o JOIN o.%s p
+                WHERE o.createdAt >= :start AND o.createdAt < :end
+                  AND o.orderStatus <> :cancelled
+                GROUP BY p.promotionId, p.code, p.name, p.applyType
+                """;
+        List<Object[]> rows = new ArrayList<>();
+        // Hai câu truy vấn có dạng giống nhau, chỉ khác cột mã và cột tiền giảm
+        for (String[] columns : new String[][]{{"orderDiscount", "orderPromotion"},
+                                               {"shippingDiscount", "shippingPromotion"}}) {
+            rows.addAll(entityManager.createQuery(jpql.formatted(columns[0], columns[1]), Object[].class)
+                    .setParameter("start", start)
+                    .setParameter("end", end)
+                    .setParameter("cancelled", OrderStatus.CANCELLED)
+                    .getResultList());
+        }
+
+        return rows.stream()
+                .map(row -> StatisticsResponse.PromotionUsage.builder()
+                        .promotionId((String) row[0])
+                        .code((String) row[1])
+                        .name((String) row[2])
+                        .applyType((PromotionApplyType) row[3])
+                        .usageCount(toLong(row[4]))
+                        .discountTotal(toLong(row[5]))
+                        .build())
+                .sorted(Comparator.comparingLong(StatisticsResponse.PromotionUsage::getUsageCount)
+                        .thenComparingLong(StatisticsResponse.PromotionUsage::getDiscountTotal)
+                        .reversed())
+                .limit(TOP_PROMOTION_CODES)
+                .toList();
+    }
+
+    private static long toLong(Object value) {
+        return value == null ? 0L : ((Number) value).longValue();
     }
 
     /** Số đơn theo trạng thái; trạng thái không có đơn trả về 0. */
