@@ -8,6 +8,7 @@ import org.springframework.data.domain.Slice;
 import jakarta.persistence.LockModeType;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Lock;
+import org.springframework.data.jpa.repository.EntityGraph;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
@@ -20,7 +21,13 @@ public interface ProductRepository extends JpaRepository<Product, String> {
     Optional<Product> findByProductIdForUpdate(@Param("productId") String productId);
 
     @Query("""
-        SELECT p FROM Product p
+        SELECT p FROM Product p JOIN FETCH p.category c
+        WHERE p.productId IN :ids AND p.status = true AND c.status = true
+        """)
+    List<Product> findActiveByIds(@Param("ids") List<String> ids);
+
+    @Query("""
+        SELECT p FROM Product p JOIN FETCH p.category
         WHERE (:includeInactive = true
                OR (p.status = true AND p.category.status = true))
           AND (:keyword IS NULL
@@ -35,6 +42,13 @@ public interface ProductRepository extends JpaRepository<Product, String> {
           AND (:brand IS NULL OR LOWER(p.brand) LIKE LOWER(CONCAT('%', :brand, '%')))
           AND (:origin IS NULL OR LOWER(p.origin) LIKE LOWER(CONCAT('%', :origin, '%')))
           AND (:material IS NULL OR LOWER(p.material) LIKE LOWER(CONCAT('%', :material, '%')))
+          AND ((:size IS NULL AND :colorId IS NULL) OR EXISTS (
+              SELECT 1 FROM Variant v WHERE v.product = p
+                AND (:size IS NULL OR LOWER(v.size) = LOWER(:size))
+                AND (:colorId IS NULL OR EXISTS (
+                    SELECT 1 FROM ColorStock s WHERE s.variant = v AND LOWER(s.color.colorId) = LOWER(:colorId)
+                ))
+          ))
           AND (:status IS NULL OR p.status = :status)
         ORDER BY p.productId DESC
         """)
@@ -46,10 +60,13 @@ public interface ProductRepository extends JpaRepository<Product, String> {
         @Param("brand") String brand,
         @Param("origin") String origin,
         @Param("material") String material,
+        @Param("size") String size,
+        @Param("colorId") String colorId,
         @Param("status") Boolean status,
         @Param("includeInactive") boolean includeInactive
     );
 
+    @EntityGraph(attributePaths = "category")
     @Query("""
         SELECT p FROM Product p
         WHERE (:keyword IS NULL OR LOWER(CONCAT(p.brand, ' ', p.productName)) LIKE :keyword ESCAPE '!'

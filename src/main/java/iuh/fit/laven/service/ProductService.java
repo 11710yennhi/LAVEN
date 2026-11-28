@@ -91,20 +91,19 @@ public class ProductService {
         List<Product> products = productRepository.search(
                 blank(keyword), blank(productId), blank(productName),
                 blank(categoryId), blank(brand), blank(origin),
-                blank(material), status, includeInactive)
-            .stream()
-            .filter(product -> matchesSize(product, size))
-            .filter(product -> matchesColor(product, colorId))
-            .toList();
+                blank(material), blank(size), blank(colorId), status, includeInactive);
         if (minPrice == null && maxPrice == null && minOriginalPrice == null && maxOriginalPrice == null) {
             return products;
         }
 
-        // Giá nằm ở biến thể: sản phẩm khớp nếu có ít nhất 1 size nằm trong cả 2 khoảng giá
         Map<String, List<Variant>> variants = variantsByProduct(products);
+        var matchingColors = blank(colorId) == null || products.isEmpty() ? java.util.Set.<String>of()
+            : colorStockRepository.findVariantIdsWithColor(products.stream().map(Product::getProductId).toList(), colorId.trim());
         return products.stream()
             .filter(product -> variants.getOrDefault(product.getProductId(), List.of()).stream()
-                .anyMatch(variant -> inRange(variant.getSalePrice(), minPrice, maxPrice)
+                .anyMatch(variant -> (blank(size) == null || variant.getSize().equalsIgnoreCase(size.trim()))
+                    && (blank(colorId) == null || matchingColors.contains(variant.getVariantId()))
+                    && inRange(variant.getSalePrice(), minPrice, maxPrice)
                     && inRange(variant.getOriginalPrice(), minOriginalPrice, maxOriginalPrice)))
             .toList();
     }
@@ -288,15 +287,8 @@ public class ProductService {
         }
     }
 
-    private boolean matchesSize(Product product, String size) {
-        return blank(size) == null || variantRepository.findByProductProductId(product.getProductId())
-            .stream().anyMatch(variant -> variant.getSize().equalsIgnoreCase(size.trim()));
-    }
-
-    private boolean matchesColor(Product product, String colorId) {
-        return blank(colorId) == null
-            || colorStockRepository.findByVariantProductProductId(product.getProductId())
-                .stream().anyMatch(stock -> stock.getColor().getColorId().equalsIgnoreCase(colorId.trim()));
+    public List<Product> findActiveByIds(List<String> ids) {
+        return ids.isEmpty() ? List.of() : productRepository.findActiveByIds(ids);
     }
 
     private String nextProductId() {

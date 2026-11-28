@@ -3,8 +3,6 @@ package iuh.fit.laven.service;
 import iuh.fit.laven.dto.response.DashboardSalesResponse;
 import iuh.fit.laven.dto.response.DashboardSalesResponse.BestSeller;
 import iuh.fit.laven.dto.response.DashboardSalesResponse.CategoryRevenue;
-import iuh.fit.laven.model.Order;
-import iuh.fit.laven.model.ReturnRecord;
 import iuh.fit.laven.model.enums.OrderStatus;
 import iuh.fit.laven.model.enums.ReturnReason;
 import iuh.fit.laven.model.enums.ReturnStatus;
@@ -32,6 +30,9 @@ public class DashboardSalesService {
     private static final ZoneId VIETNAM = ZoneId.of("Asia/Ho_Chi_Minh");
     private static final List<OrderStatus> REVENUE_STATUSES = List.of(OrderStatus.COMPLETED, OrderStatus.RETURNED);
 
+    public record RevenueOrder(String orderId, int totalAmount, int productTotal, int orderDiscount,
+                               Integer refundAmount, ReturnType returnType, ReturnReason returnReason, ReturnStatus returnStatus) {}
+
     private final EntityManager entityManager;
     private final ProductImageService images;
 
@@ -47,9 +48,11 @@ public class DashboardSalesService {
         var start = from.atStartOfDay();
         var end = to.plusDays(1).atStartOfDay();
         var orders = entityManager.createQuery("""
-                SELECT o FROM Order o LEFT JOIN FETCH o.returnRecord
+                SELECT new iuh.fit.laven.service.DashboardSalesService$RevenueOrder(
+                    o.orderId, o.totalAmount, o.productTotal, o.orderDiscount, r.refundAmount, r.returnType, r.returnReason, r.status)
+                FROM Order o LEFT JOIN o.returnRecord r
                 WHERE o.finalizedAt >= :start AND o.finalizedAt < :end AND o.orderStatus IN :statuses
-                """, Order.class)
+                """, RevenueOrder.class)
                 .setParameter("start", start).setParameter("end", end)
                 .setParameter("statuses", REVENUE_STATUSES).getResultList();
         var rows = entityManager.createQuery("""
@@ -65,14 +68,14 @@ public class DashboardSalesService {
         Map<String, BestSeller> products = new HashMap<>();
         Map<String, CategoryRevenue> categories = new HashMap<>();
         long revenue = 0;
-        for (Order order : orders) {
-            ReturnRecord returned = countedReturn(order.getReturnRecord());
-            long refund = returned == null ? 0 : returned.getRefundAmount();
-            revenue += order.getTotalAmount() - refund;
+        for (RevenueOrder order : orders) {
+            boolean returned = countedReturn(order);
+            long refund = returned ? order.refundAmount() : 0;
+            revenue += order.totalAmount() - refund;
             Map<String, CategoryRevenue> retained = new TreeMap<>();
-            for (Object[] row : byOrder.getOrDefault(order.getOrderId(), List.of())) {
+            for (Object[] row : byOrder.getOrDefault(order.orderId(), List.of())) {
                 int bought = (Integer) row[5];
-                int returnedQuantity = returned == null ? 0 : returned.getReturnReason() == ReturnReason.NOT_RECEIVED
+                int returnedQuantity = !returned ? 0 : order.returnReason() == ReturnReason.NOT_RECEIVED
                         ? bought : row[7] == null ? 0 : (Integer) row[7];
                 int kept = Math.max(0, bought - returnedQuantity);
                 if (kept == 0) continue;
@@ -84,7 +87,7 @@ public class DashboardSalesService {
             long retainedGross = retained.values().stream().mapToLong(CategoryRevenue::netRevenue).sum();
             if (retainedGross == 0) continue;
             // Phí ship chỉ được hoàn khi trả hết. Đơn còn hàng giữ lại chỉ trừ phần hoàn tiền hàng.
-            long netMerchandise = Math.max(0L, (long) order.getProductTotal() - order.getOrderDiscount() - refund);
+            long netMerchandise = Math.max(0L, (long) order.productTotal() - order.orderDiscount() - refund);
             long cumulative = 0;
             long allocated = 0;
             for (CategoryRevenue category : retained.values()) {
@@ -114,9 +117,8 @@ public class DashboardSalesService {
                 a.categoryId(), a.categoryName(), a.netRevenue() + b.netRevenue()));
     }
 
-    private static ReturnRecord countedReturn(ReturnRecord record) {
-        if (record == null || record.getReturnType() != ReturnType.CUSTOMER_RETURN) return null;
-        return record.getStatus() == ReturnStatus.RECEIVED
-                || (record.getReturnReason() == ReturnReason.NOT_RECEIVED && record.getStatus() == ReturnStatus.APPROVED) ? record : null;
+    private static boolean countedReturn(RevenueOrder order) {
+        return order.returnType() == ReturnType.CUSTOMER_RETURN && (order.returnStatus() == ReturnStatus.RECEIVED
+            || order.returnReason() == ReturnReason.NOT_RECEIVED && order.returnStatus() == ReturnStatus.APPROVED);
     }
 }

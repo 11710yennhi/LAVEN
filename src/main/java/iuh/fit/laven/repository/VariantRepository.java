@@ -22,7 +22,8 @@ public interface VariantRepository extends JpaRepository<Variant, String> {
 
     @Query("""
         SELECT v FROM Variant v
-        WHERE (:productId IS NULL OR v.product.productId = :productId)
+        WHERE (:includeInactive = true OR (v.product.status = true AND v.product.category.status = true))
+          AND (:productId IS NULL OR v.product.productId = :productId)
           AND (:productName IS NULL OR LOWER(v.product.productName) LIKE LOWER(CONCAT('%', :productName, '%')))
           AND (:keyword IS NULL
                OR LOWER(v.variantId) LIKE LOWER(CONCAT('%', :keyword, '%'))
@@ -57,7 +58,8 @@ public interface VariantRepository extends JpaRepository<Variant, String> {
         @Param("minWidth") Double minWidth,
         @Param("maxWidth") Double maxWidth,
         @Param("minHeight") Double minHeight,
-        @Param("maxHeight") Double maxHeight
+        @Param("maxHeight") Double maxHeight,
+        @Param("includeInactive") boolean includeInactive
     );
 
     @EntityGraph(attributePaths = "product.category")

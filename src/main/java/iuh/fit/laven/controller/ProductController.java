@@ -29,13 +29,37 @@ public class ProductController {
     private final iuh.fit.laven.repository.ColorStockRepository stocks;
 
     public ProductController(ProductService productService, ProductImageService productImageService, UserEventService events,
-                             iuh.fit.laven.service.PromotionService promotions, iuh.fit.laven.repository.ColorStockRepository stocks) {
+                             iuh.fit.laven.service.PromotionService promotions, iuh.fit.laven.repository.ColorStockRepository stocks,
+                             iuh.fit.laven.repository.CatalogRepository catalog) {
+        this.catalog = catalog;
         this.promotions = promotions;
         this.stocks = stocks;
         this.events = events;
         this.productService = productService;
         this.productImageService = productImageService;
     }
+
+    private final iuh.fit.laven.repository.CatalogRepository catalog;
+
+    public record PublicProductPage(List<ProductResponse> products, long total, Integer nextPage) {}
+
+    @org.springframework.transaction.annotation.Transactional(readOnly = true)
+    @GetMapping("/public/products/page")
+    public PublicProductPage publicPage(@ModelAttribute iuh.fit.laven.dto.request.CatalogFilter filter) {
+        var page = catalog.search(filter);
+        var ids = page.items().stream().map(iuh.fit.laven.repository.CatalogRepository.Item::productId).toList();
+        var products = productService.findActiveByIds(ids).stream().collect(java.util.stream.Collectors.toMap(Product::getProductId, p -> p));
+        var covers = productImageService.findCoverUrls(ids);
+        var colors = ids.isEmpty() ? Map.<String, List<ProductResponse.ColorOption>>of()
+            : stocks.findProductColors(ids).stream().collect(java.util.stream.Collectors.groupingBy(row -> row.getProductId(),
+                java.util.stream.Collectors.mapping(row -> new ProductResponse.ColorOption(row.getColorId(), row.getName()), java.util.stream.Collectors.toList())));
+        return new PublicProductPage(page.items().stream().filter(row -> products.containsKey(row.productId())).map(row ->
+            new ProductResponse(products.get(row.productId()), new iuh.fit.laven.dto.response.SalePriceRange(row.minSalePrice(), row.maxSalePrice()),
+                covers.get(row.productId()), row.finalPrice(), colors.getOrDefault(row.productId(), List.of()))).toList(), page.total(), page.nextPage());
+    }
+
+    @GetMapping("/public/filter-options")
+    public Map<String, Object> filterOptions() { return catalog.filterOptions(); }
 
     @GetMapping("/public/products")
     public List<ProductResponse> searchPublicProducts(
@@ -80,12 +104,12 @@ public class ProductController {
         var ranked = events.featured(categoryId);
         var ids = ranked.stream().map(UserEventService.RankedProduct::productId).toList();
         var covers = productImageService.findCoverUrls(ids);
-        var products = ids.stream().map(id -> productService.findById(id, false)).toList();
+        var products = productService.findActiveByIds(ids);
+        var byId = products.stream().collect(java.util.stream.Collectors.toMap(Product::getProductId, product -> product));
         var ranges = productService.findSalePriceRanges(products);
         var actives = promotions.loadActiveProductPromotions();
-        return java.util.stream.IntStream.range(0, ranked.size()).mapToObj(index -> {
-            var row = ranked.get(index);
-            var product = products.get(index);
+        return ranked.stream().filter(row -> byId.containsKey(row.productId())).map(row -> {
+            var product = byId.get(row.productId());
             var range = ranges.get(row.productId());
             var response = new ProductResponse(product, range, covers.get(row.productId()),
                 promotions.finalProductPrice(product, range.min(), actives), List.of());

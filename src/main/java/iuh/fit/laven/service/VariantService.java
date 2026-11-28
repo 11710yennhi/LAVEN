@@ -39,6 +39,18 @@ public class VariantService {
                                 Double minLength, Double maxLength,
                                 Double minWidth, Double maxWidth,
                                 Double minHeight, Double maxHeight) {
+        return search(productId, productName, keyword, variantId, size, minWeight, maxWeight, minCapacity, maxCapacity,
+            minLength, maxLength, minWidth, maxWidth, minHeight, maxHeight, true);
+    }
+
+    @Transactional(readOnly = true)
+    public List<Variant> search(String productId, String productName, String keyword,
+                                String variantId, String size,
+                                Double minWeight, Double maxWeight,
+                                Double minCapacity, Double maxCapacity,
+                                Double minLength, Double maxLength,
+                                Double minWidth, Double maxWidth,
+                                Double minHeight, Double maxHeight, boolean includeInactive) {
         validateRange(minWeight, maxWeight, "cân nặng");
         validateRange(minCapacity, maxCapacity, "dung tích");
         validateRange(minLength, maxLength, "chiều dài");
@@ -52,8 +64,17 @@ public class VariantService {
             minCapacity, maxCapacity,
             minLength, maxLength,
             minWidth, maxWidth,
-            minHeight, maxHeight
+            minHeight, maxHeight, includeInactive
         );
+    }
+
+    @Transactional(readOnly = true)
+    public List<Variant> searchPublic(String productId, String productName, String keyword, String variantId, String size,
+                                      Double minWeight, Double maxWeight, Double minCapacity, Double maxCapacity,
+                                      Double minLength, Double maxLength, Double minWidth, Double maxWidth,
+                                      Double minHeight, Double maxHeight) {
+        return search(productId, productName, keyword, variantId, size, minWeight, maxWeight, minCapacity, maxCapacity,
+            minLength, maxLength, minWidth, maxWidth, minHeight, maxHeight, false);
     }
 
     public StaffVariantResponse create(String productId, Variant variant) {

@@ -39,7 +39,7 @@ public class VariantController {
         @RequestParam(required = false) Double minHeight,
         @RequestParam(required = false) Double maxHeight
     ) {
-        return variantService.search(
+        return variantService.searchPublic(
             productId, productName, keyword, variantId, size,
             minWeight, maxWeight, minCapacity, maxCapacity,
             minLength, maxLength, minWidth, maxWidth, minHeight, maxHeight

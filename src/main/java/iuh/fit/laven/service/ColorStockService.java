@@ -69,11 +69,7 @@ public class ColorStockService {
         if (threshold < 0) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Ngưỡng tồn kho phải >= 0");
         }
-        return colorStockRepository.findAll().stream()
-            .filter(stock -> stock.getStock() <= threshold)
-            .filter(stock -> stock.getVariant().getProduct().isStatus())
-            .filter(stock -> stock.getVariant().getProduct().getCategory().isStatus())
-            .toList();
+        return colorStockRepository.findActiveLowStock(threshold, org.springframework.data.domain.Pageable.unpaged());
     }
 
     @Transactional(readOnly = true)

@@ -252,17 +252,19 @@ public class PromotionService {
     @Transactional(readOnly = true)
     public List<ScopedPromotion> loadActiveProductPromotions() {
         LocalDate today = LocalDate.now();
-        return promotionRepository
-                .findByApplyTypeAndStatusTrueAndStartDateLessThanEqualAndEndDateGreaterThanEqual(
-                        PromotionApplyType.PRODUCT, today, today).stream()
-                .map(p -> new ScopedPromotion(p,
-                        promotionBrandRepository.findByPromotion_PromotionId(p.getPromotionId()).stream()
-                                .map(x -> x.getId().getBrand().toLowerCase()).collect(Collectors.toSet()),
-                        promotionCategoryRepository.findByPromotion_PromotionId(p.getPromotionId()).stream()
-                                .map(x -> x.getId().getCategoryId()).collect(Collectors.toSet()),
-                        promotionProductRepository.findByPromotion_PromotionId(p.getPromotionId()).stream()
-                                .map(x -> x.getId().getProductId()).collect(Collectors.toSet())))
-                .toList();
+        var active = promotionRepository.findByApplyTypeAndStatusTrueAndStartDateLessThanEqualAndEndDateGreaterThanEqual(
+            PromotionApplyType.PRODUCT, today, today);
+        if (active.isEmpty()) return List.of();
+        var ids = active.stream().map(Promotion::getPromotionId).toList();
+        var brands = promotionBrandRepository.findById_PromotionIdIn(ids).stream().collect(Collectors.groupingBy(
+            x -> x.getId().getPromotionId(), Collectors.mapping(x -> x.getId().getBrand().toLowerCase(java.util.Locale.ROOT), Collectors.toSet())));
+        var categories = promotionCategoryRepository.findById_PromotionIdIn(ids).stream().collect(Collectors.groupingBy(
+            x -> x.getId().getPromotionId(), Collectors.mapping(x -> x.getId().getCategoryId(), Collectors.toSet())));
+        var products = promotionProductRepository.findById_PromotionIdIn(ids).stream().collect(Collectors.groupingBy(
+            x -> x.getId().getPromotionId(), Collectors.mapping(x -> x.getId().getProductId(), Collectors.toSet())));
+        return active.stream().map(p -> new ScopedPromotion(p,
+            brands.getOrDefault(p.getPromotionId(), Set.of()), categories.getOrDefault(p.getPromotionId(), Set.of()),
+            products.getOrDefault(p.getPromotionId(), Set.of()))).toList();
     }
 
     /**

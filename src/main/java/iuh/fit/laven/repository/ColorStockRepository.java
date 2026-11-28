@@ -6,6 +6,7 @@ import jakarta.persistence.LockModeType;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Lock;
+import org.springframework.data.jpa.repository.EntityGraph;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
@@ -13,7 +14,11 @@ import java.util.List;
 import java.util.Optional;
 
 public interface ColorStockRepository extends JpaRepository<ColorStock, ColorStockId> {
+    @EntityGraph(attributePaths = "color")
     List<ColorStock> findByVariantProductProductId(String productId);
+
+    @Query("SELECT DISTINCT s.variant.variantId FROM ColorStock s WHERE s.variant.product.productId IN :ids AND LOWER(s.color.colorId) = LOWER(:colorId)")
+    java.util.Set<String> findVariantIdsWithColor(@Param("ids") List<String> ids, @Param("colorId") String colorId);
 
     int LOW_STOCK_THRESHOLD = 5;
 
@@ -40,6 +45,7 @@ public interface ColorStockRepository extends JpaRepository<ColorStock, ColorSto
     @Query("select stock from ColorStock stock where stock.id = :id")
     Optional<ColorStock> findLocked(@Param("id") ColorStockId id);
 
+    @EntityGraph(attributePaths = "color")
     @Query("""
         SELECT cs FROM ColorStock cs
         WHERE (:includeInactive = true
