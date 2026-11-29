@@ -13,7 +13,9 @@ import lombok.NoArgsConstructor;
 import lombok.Setter;
 
 @Entity
-@Table(name = "variants")
+@Table(name = "variants", indexes = {
+    @Index(name = "ix_variants_product", columnList = "productId")
+})
 @Getter
 @Setter
 @NoArgsConstructor

@@ -63,17 +63,24 @@ public class CategoryService {
             throw new ResponseStatusException(HttpStatus.CONFLICT, "Tên danh mục đã tồn tại");
         }
 
-        int maxId = categoryRepository.findAll().stream()
-            .map(Category::getCategoryId)
-            .filter(id -> id != null && id.matches("CAT\\d{3}"))
+        int maxId = categoryRepository.findMaxCategoryId()
+            .filter(id -> id.matches("CAT\\d{3}"))
             .map(id -> Integer.parseInt(id.substring(3)))
-            .max(Integer::compareTo)
             .orElse(0);
 
-        category.setCategoryId("CAT" + String.format("%03d", maxId + 1));
         category.setStatus(true);
         category.setImageUrl(iuh.fit.laven.util.ValidationUtil.optionalImageUrl(category.getImageUrl()));
-        return categoryRepository.save(category);
+        for (int attempt = 1; attempt <= 5; attempt++) {
+            category.setCategoryId("CAT" + String.format("%03d", maxId + attempt));
+            if (!categoryRepository.existsById(category.getCategoryId())) {
+                try {
+                    return categoryRepository.saveAndFlush(category);
+                } catch (org.springframework.dao.DataIntegrityViolationException ignored) {
+                    // Concurrent create claimed this ID; try next.
+                }
+            }
+        }
+        throw new ResponseStatusException(HttpStatus.CONFLICT, "Không thể sinh mã danh mục, vui lòng thử lại");
     }
 
     public Category update(String id, Category request, Boolean status) {

@@ -1,6 +1,11 @@
 package iuh.fit.laven.model;
 
 import com.fasterxml.jackson.annotation.JsonProperty;
+import com.fasterxml.jackson.core.JsonParser;
+import com.fasterxml.jackson.core.JsonToken;
+import com.fasterxml.jackson.databind.DeserializationContext;
+import com.fasterxml.jackson.databind.JsonDeserializer;
+import com.fasterxml.jackson.databind.annotation.JsonDeserialize;
 import jakarta.persistence.*;
 import jakarta.validation.constraints.Min;
 import jakarta.validation.constraints.NotBlank;
@@ -13,7 +18,10 @@ import org.hibernate.annotations.DynamicUpdate;
 
 @Entity
 @DynamicUpdate
-@Table(name = "products")
+@Table(name = "products", indexes = {
+    @Index(name = "ix_products_status_category", columnList = "status, categoryId"),
+    @Index(name = "ix_products_category_status", columnList = "categoryId, status")
+})
 @Getter
 @Setter
 @NoArgsConstructor
@@ -70,8 +78,22 @@ public class Product {
 
     @NotNull
     @Min(1)
+    @JsonDeserialize(using = StrictIntegerDeserializer.class)
     @Column(nullable = false)
     private Integer maxQuantityPerOrder = 5;
+
+    static class StrictIntegerDeserializer extends JsonDeserializer<Integer> {
+        @Override
+        public Integer deserialize(JsonParser p, DeserializationContext ctxt) throws java.io.IOException {
+            if (p.currentToken() == JsonToken.VALUE_NUMBER_FLOAT) {
+                throw ctxt.weirdNumberException(p.getNumberValue(), Integer.class, "Expected integer value");
+            }
+            if (!p.currentToken().isNumeric()) {
+                throw ctxt.wrongTokenException(p, Integer.class, JsonToken.VALUE_NUMBER_INT, "Expected integer value");
+            }
+            return p.getIntValue();
+        }
+    }
 
     @Transient
     @JsonProperty(access = JsonProperty.Access.READ_ONLY)

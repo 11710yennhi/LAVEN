@@ -37,12 +37,14 @@ public class VariantController {
         @RequestParam(required = false) Double minWidth,
         @RequestParam(required = false) Double maxWidth,
         @RequestParam(required = false) Double minHeight,
-        @RequestParam(required = false) Double maxHeight
+        @RequestParam(required = false) Double maxHeight,
+        @RequestParam(required = false) Integer page,
+        @RequestParam(required = false) Integer pageSize
     ) {
         return variantService.searchPublic(
             productId, productName, keyword, variantId, size,
             minWeight, maxWeight, minCapacity, maxCapacity,
-            minLength, maxLength, minWidth, maxWidth, minHeight, maxHeight
+            minLength, maxLength, minWidth, maxWidth, minHeight, maxHeight, page, pageSize
         ).stream().map(VariantResponse::new).toList();
     }
 
@@ -62,12 +64,14 @@ public class VariantController {
         @RequestParam(required = false) Double minWidth,
         @RequestParam(required = false) Double maxWidth,
         @RequestParam(required = false) Double minHeight,
-        @RequestParam(required = false) Double maxHeight
+        @RequestParam(required = false) Double maxHeight,
+        @RequestParam(required = false) Integer page,
+        @RequestParam(required = false) Integer pageSize
     ) {
         return variantService.search(
             productId, productName, keyword, variantId, size,
             minWeight, maxWeight, minCapacity, maxCapacity,
-            minLength, maxLength, minWidth, maxWidth, minHeight, maxHeight
+            minLength, maxLength, minWidth, maxWidth, minHeight, maxHeight, true, page, pageSize
         ).stream().map(StaffVariantResponse::new).toList();
     }
 

@@ -11,7 +11,10 @@ import lombok.NoArgsConstructor;
 import lombok.Setter;
 
 @Entity
-@Table(name = "color_stocks")
+@Table(name = "color_stocks", indexes = {
+    @Index(name = "ix_color_stocks_variant", columnList = "variantId"),
+    @Index(name = "ix_color_stocks_stock", columnList = "stock")
+})
 @Getter
 @Setter
 @NoArgsConstructor

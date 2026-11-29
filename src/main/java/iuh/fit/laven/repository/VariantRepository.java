@@ -59,8 +59,21 @@ public interface VariantRepository extends JpaRepository<Variant, String> {
         @Param("maxWidth") Double maxWidth,
         @Param("minHeight") Double minHeight,
         @Param("maxHeight") Double maxHeight,
-        @Param("includeInactive") boolean includeInactive
+        @Param("includeInactive") boolean includeInactive,
+        org.springframework.data.domain.Pageable pageable
     );
+
+    default List<Variant> search(
+        String productId, String productName, String keyword, String variantId, String size,
+        Double minWeight, Double maxWeight, Double minCapacity, Double maxCapacity,
+        Double minLength, Double maxLength, Double minWidth, Double maxWidth,
+        Double minHeight, Double maxHeight, boolean includeInactive
+    ) {
+        return search(productId, productName, keyword, variantId, size,
+            minWeight, maxWeight, minCapacity, maxCapacity,
+            minLength, maxLength, minWidth, maxWidth,
+            minHeight, maxHeight, includeInactive, org.springframework.data.domain.Pageable.unpaged());
+    }
 
     @EntityGraph(attributePaths = "product.category")
     Optional<Variant> findByVariantId(String variantId);

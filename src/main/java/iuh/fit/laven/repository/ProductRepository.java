@@ -42,12 +42,17 @@ public interface ProductRepository extends JpaRepository<Product, String> {
           AND (:brand IS NULL OR LOWER(p.brand) LIKE LOWER(CONCAT('%', :brand, '%')))
           AND (:origin IS NULL OR LOWER(p.origin) LIKE LOWER(CONCAT('%', :origin, '%')))
           AND (:material IS NULL OR LOWER(p.material) LIKE LOWER(CONCAT('%', :material, '%')))
-          AND ((:size IS NULL AND :colorId IS NULL) OR EXISTS (
+          AND ((:size IS NULL AND :colorId IS NULL AND :minPrice IS NULL AND :maxPrice IS NULL
+                AND :minOriginalPrice IS NULL AND :maxOriginalPrice IS NULL) OR EXISTS (
               SELECT 1 FROM Variant v WHERE v.product = p
                 AND (:size IS NULL OR LOWER(v.size) = LOWER(:size))
                 AND (:colorId IS NULL OR EXISTS (
                     SELECT 1 FROM ColorStock s WHERE s.variant = v AND LOWER(s.color.colorId) = LOWER(:colorId)
                 ))
+                AND (:minPrice IS NULL OR CEILING((v.originalPrice + p.category.packagingCost) / 700.0) * 1000 >= :minPrice)
+                AND (:maxPrice IS NULL OR CEILING((v.originalPrice + p.category.packagingCost) / 700.0) * 1000 <= :maxPrice)
+                AND (:minOriginalPrice IS NULL OR v.originalPrice >= :minOriginalPrice)
+                AND (:maxOriginalPrice IS NULL OR v.originalPrice <= :maxOriginalPrice)
           ))
           AND (:status IS NULL OR p.status = :status)
         ORDER BY p.productId DESC
@@ -62,9 +67,22 @@ public interface ProductRepository extends JpaRepository<Product, String> {
         @Param("material") String material,
         @Param("size") String size,
         @Param("colorId") String colorId,
+        @Param("minPrice") Integer minPrice,
+        @Param("maxPrice") Integer maxPrice,
+        @Param("minOriginalPrice") Integer minOriginalPrice,
+        @Param("maxOriginalPrice") Integer maxOriginalPrice,
         @Param("status") Boolean status,
-        @Param("includeInactive") boolean includeInactive
+        @Param("includeInactive") boolean includeInactive,
+        Pageable pageable
     );
+
+    default List<Product> search(
+        String keyword, String productId, String productName, String categoryId, String brand,
+        String origin, String material, String size, String colorId, Boolean status, boolean includeInactive
+    ) {
+        return search(keyword, productId, productName, categoryId, brand, origin, material, size, colorId,
+            null, null, null, null, status, includeInactive, Pageable.unpaged());
+    }
 
     @EntityGraph(attributePaths = "category")
     @Query("""

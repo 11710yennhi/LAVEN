@@ -77,6 +77,19 @@ public class ProductService {
                                 Integer minPrice, Integer maxPrice,
                                 Integer minOriginalPrice, Integer maxOriginalPrice,
                                 Boolean status, boolean includeInactive) {
+        return search(keyword, productId, productName, categoryId, brand, origin,
+            material, size, colorId, minPrice, maxPrice, minOriginalPrice, maxOriginalPrice,
+            status, includeInactive, null, null);
+    }
+
+    @Transactional(readOnly = true)
+    public List<Product> search(String keyword, String productId, String productName,
+                                String categoryId, String brand, String origin,
+                                String material, String size, String colorId,
+                                Integer minPrice, Integer maxPrice,
+                                Integer minOriginalPrice, Integer maxOriginalPrice,
+                                Boolean status, boolean includeInactive,
+                                Integer page, Integer pageSize) {
         if ((minPrice != null && minPrice < 0)
             || (maxPrice != null && maxPrice < 0)
             || (minPrice != null && maxPrice != null && minPrice > maxPrice)) {
@@ -88,24 +101,22 @@ public class ProductService {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Khoảng giá gốc không hợp lệ");
         }
 
-        List<Product> products = productRepository.search(
-                blank(keyword), blank(productId), blank(productName),
-                blank(categoryId), blank(brand), blank(origin),
-                blank(material), blank(size), blank(colorId), status, includeInactive);
-        if (minPrice == null && maxPrice == null && minOriginalPrice == null && maxOriginalPrice == null) {
-            return products;
+        org.springframework.data.domain.Pageable pageable = org.springframework.data.domain.Pageable.unpaged();
+        if (page != null || pageSize != null) {
+            int p = page == null ? 0 : page;
+            int s = pageSize == null ? 20 : pageSize;
+            if (p < 0 || s < 1 || s > 100 || p > Integer.MAX_VALUE / s) {
+                throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Số trang không hợp lệ");
+            }
+            pageable = PageRequest.of(p, s);
         }
 
-        Map<String, List<Variant>> variants = variantsByProduct(products);
-        var matchingColors = blank(colorId) == null || products.isEmpty() ? java.util.Set.<String>of()
-            : colorStockRepository.findVariantIdsWithColor(products.stream().map(Product::getProductId).toList(), colorId.trim());
-        return products.stream()
-            .filter(product -> variants.getOrDefault(product.getProductId(), List.of()).stream()
-                .anyMatch(variant -> (blank(size) == null || variant.getSize().equalsIgnoreCase(size.trim()))
-                    && (blank(colorId) == null || matchingColors.contains(variant.getVariantId()))
-                    && inRange(variant.getSalePrice(), minPrice, maxPrice)
-                    && inRange(variant.getOriginalPrice(), minOriginalPrice, maxOriginalPrice)))
-            .toList();
+        return productRepository.search(
+                blank(keyword), blank(productId), blank(productName),
+                blank(categoryId), blank(brand), blank(origin),
+                blank(material), blank(size), blank(colorId),
+                minPrice, maxPrice, minOriginalPrice, maxOriginalPrice,
+                status, includeInactive, pageable);
     }
 
     /** Khoảng giá bán theo các size của từng sản phẩm (productId → min/max). */

@@ -36,4 +36,7 @@ public interface CategoryRepository extends JpaRepository<Category, String> {
         @Param("includeInactive") boolean includeInactive
     );
     boolean existsByImageUrl(String imageUrl);
+
+    @Query("SELECT MAX(c.categoryId) FROM Category c WHERE c.categoryId LIKE 'CAT%' AND LENGTH(c.categoryId) = 6")
+    java.util.Optional<String> findMaxCategoryId();
 }

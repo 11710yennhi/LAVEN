@@ -310,7 +310,7 @@ class QueryOptimizationTest {
         Statistics stats = em.getEntityManagerFactory().unwrap(SessionFactory.class).getStatistics();
         stats.clear();
         var compact = service.getDashboard(false);
-        assertEquals(11, stats.getPrepareStatementCount());
+        assertEquals(7, stats.getPrepareStatementCount());
         org.mockito.Mockito.verifyNoInteractions(users, images);
         assertEquals(6, compact.revenue().size());
         assertTrue(compact.revenue().subList(0, 5).stream().allMatch(row -> row.revenue() == 0 && row.orders() == 0));

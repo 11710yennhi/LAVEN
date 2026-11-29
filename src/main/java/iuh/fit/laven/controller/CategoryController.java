@@ -25,11 +25,25 @@ public class CategoryController {
         this.categoryService = categoryService;
     }
 
+    private volatile List<CategoryResponse> cachedPublicCategories;
+    private volatile long publicCategoriesCachedAtMs;
+
     @GetMapping("/public/categories")
     public List<CategoryResponse> getPublicCategories(
         @RequestParam(required = false) String keyword,
         @RequestParam(required = false) String categoryName
     ) {
+        if (keyword == null && categoryName == null) {
+            long now = System.currentTimeMillis();
+            if (cachedPublicCategories != null && now - publicCategoriesCachedAtMs < 120_000L) {
+                return cachedPublicCategories;
+            }
+            List<CategoryResponse> fresh = categoryService.search(null, null, null, null, null, false)
+                .stream().map(CategoryResponse::new).toList();
+            cachedPublicCategories = fresh;
+            publicCategoriesCachedAtMs = now;
+            return fresh;
+        }
         return categoryService.search(keyword, categoryName, null, null, null, false)
             .stream().map(CategoryResponse::new).toList();
     }
@@ -65,7 +79,9 @@ public class CategoryController {
 
     @PostMapping("/staff/categories")
     public Category createCategory(@Valid @RequestBody Category category) {
-        return categoryService.create(category);
+        Category created = categoryService.create(category);
+        cachedPublicCategories = null;
+        return created;
     }
 
     @PutMapping("/staff/categories/{categoryId}")
@@ -74,11 +90,15 @@ public class CategoryController {
         @Valid @RequestBody Category category,
         @RequestParam(required = false) Boolean status
     ) {
-        return categoryService.update(categoryId, category, status);
+        Category updated = categoryService.update(categoryId, category, status);
+        cachedPublicCategories = null;
+        return updated;
     }
 
     @DeleteMapping("/staff/categories/{categoryId}")
     public Category deactivateCategory(@PathVariable String categoryId) {
-        return categoryService.deactivate(categoryId);
+        Category deactivated = categoryService.deactivate(categoryId);
+        cachedPublicCategories = null;
+        return deactivated;
     }
 }

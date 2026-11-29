@@ -9,7 +9,9 @@ import lombok.NoArgsConstructor;
 import lombok.Setter;
 
 @Entity
-@Table(name = "product_images")
+@Table(name = "product_images", indexes = {
+    @Index(name = "ix_product_images_product", columnList = "productId")
+})
 @Getter
 @Setter
 @NoArgsConstructor

@@ -42,4 +42,12 @@ public interface ReturnRecordRepository extends JpaRepository<ReturnRecord,Strin
     );
 
     long countByStatus(ReturnStatus status);
+
+    interface StatusCount {
+        ReturnStatus getStatus();
+        long getReturns();
+    }
+
+    @Query("SELECT r.status AS status, COUNT(r) AS returns FROM ReturnRecord r GROUP BY r.status")
+    List<StatusCount> countGroupedByStatus();
 }

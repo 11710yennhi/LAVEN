@@ -71,6 +71,66 @@ public class CatalogRepository {
         if (Boolean.TRUE.equals(filter.comingSoon())) {
             where.append(" AND NOT EXISTS (SELECT 1 FROM variants upcoming JOIN color_stocks upcoming_stock ON upcoming_stock.variantId = upcoming.variantId WHERE upcoming.productId = p.productId)");
         }
+        boolean hasDiscountFilter = Boolean.TRUE.equals(filter.onSale())
+            || (filter.minDiscount() != null && filter.minDiscount() > 0);
+        String sortKey = filter.sort() == null ? "newest" : filter.sort();
+        boolean newestSort = switch (sortKey) {
+            case "price_asc", "price_desc", "discount", "discount_percent" -> false;
+            default -> true;
+        };
+
+        String baseFrom = " FROM products p JOIN categories c ON c.categoryId = p.categoryId WHERE " + where;
+        params.addValue("limit", size).addValue("offset", (long) page * size);
+
+        if (!hasDiscountFilter && newestSort) {
+            Long totalObj = jdbc.queryForObject("SELECT COUNT(*)" + baseFrom, params, Long.class);
+            long total = totalObj == null ? 0 : totalObj;
+            if (total == 0) {
+                return new Result(List.of(), 0, null);
+            }
+            List<String> pageIds = jdbc.queryForList(
+                "SELECT p.productId" + baseFrom + " ORDER BY p.productId DESC LIMIT :limit OFFSET :offset",
+                params, String.class);
+            if (pageIds.isEmpty()) {
+                return new Result(List.of(), total, null);
+            }
+            params.addValue("pageIds", pageIds);
+            String pageSql = """
+                SELECT priced.*, priced.minSalePrice - priced.discount AS finalPrice FROM (
+                    SELECT p.productId, prices.minSalePrice, prices.maxSalePrice,
+                           COALESCE((SELECT MAX(CASE WHEN promo.discountType = 'PERCENT' THEN
+                               LEAST(FLOOR(prices.minSalePrice * CAST(promo.discountValue AS DECIMAL(20,0)) / 100),
+                                     CASE WHEN promo.maxDiscountValue > 0 THEN promo.maxDiscountValue ELSE prices.minSalePrice END)
+                               ELSE LEAST(promo.discountValue, prices.minSalePrice) END)
+                             FROM promotions promo
+                             WHERE promo.applyType = 'PRODUCT' AND promo.status = TRUE
+                               AND promo.startDate <= :today AND promo.endDate >= :today
+                               AND (EXISTS (SELECT 1 FROM promotion_products pp WHERE pp.promotionId = promo.promotionId AND pp.productId = p.productId)
+                                 OR ((EXISTS (SELECT 1 FROM promotion_brands pb WHERE pb.promotionId = promo.promotionId)
+                                   OR EXISTS (SELECT 1 FROM promotion_categories pc WHERE pc.promotionId = promo.promotionId))
+                                   AND (NOT EXISTS (SELECT 1 FROM promotion_brands pb WHERE pb.promotionId = promo.promotionId)
+                                     OR EXISTS (SELECT 1 FROM promotion_brands pb WHERE pb.promotionId = promo.promotionId AND LOWER(pb.brand) = LOWER(p.brand)))
+                                   AND (NOT EXISTS (SELECT 1 FROM promotion_categories pc WHERE pc.promotionId = promo.promotionId)
+                                     OR EXISTS (SELECT 1 FROM promotion_categories pc WHERE pc.promotionId = promo.promotionId AND pc.categoryId = p.categoryId)))))
+                           , 0) AS discount
+                    FROM products p JOIN categories c ON c.categoryId = p.categoryId
+                    LEFT JOIN (
+                        SELECT v.productId,
+                               MIN(CEIL((CAST(v.originalPrice AS DECIMAL(20,0)) + c.packagingCost) / 700) * 1000) AS minSalePrice,
+                               MAX(CEIL((CAST(v.originalPrice AS DECIMAL(20,0)) + c.packagingCost) / 700) * 1000) AS maxSalePrice
+                        FROM variants v JOIN products p ON p.productId = v.productId JOIN categories c ON c.categoryId = p.categoryId
+                        WHERE v.productId IN (:pageIds)
+                        GROUP BY v.productId
+                    ) prices ON prices.productId = p.productId
+                    WHERE p.productId IN (:pageIds)
+                ) priced ORDER BY priced.productId DESC
+                """;
+            var items = jdbc.query(pageSql, params,
+                (rs, n) -> new Item(rs.getString("productId"), rs.getObject("minSalePrice", Integer.class),
+                    rs.getObject("maxSalePrice", Integer.class), rs.getObject("finalPrice", Integer.class)));
+            return new Result(items, total, (long) (page + 1) * size < total ? page + 1 : null);
+        }
+
         // Same sale-price rounding and promotion scope as Variant / PromotionService.
         String sql = """
             SELECT priced.*, priced.minSalePrice - priced.discount AS finalPrice FROM (
@@ -96,6 +156,7 @@ public class CatalogRepository {
                            MIN(CEIL((CAST(v.originalPrice AS DECIMAL(20,0)) + c.packagingCost) / 700) * 1000) AS minSalePrice,
                            MAX(CEIL((CAST(v.originalPrice AS DECIMAL(20,0)) + c.packagingCost) / 700) * 1000) AS maxSalePrice
                     FROM variants v JOIN products p ON p.productId = v.productId JOIN categories c ON c.categoryId = p.categoryId
+                    WHERE p.status = TRUE AND c.status = TRUE
                     GROUP BY v.productId
                 ) prices ON prices.productId = p.productId
                 WHERE
@@ -107,19 +168,25 @@ public class CatalogRepository {
             params.addValue("minDiscount", filter.minDiscount());
         }
         String filtered = "SELECT * FROM (" + sql + ") catalog" + saleWhere;
-        Long total = jdbc.queryForObject("SELECT COUNT(*) FROM (" + filtered + ") matches", params, Long.class);
-        String sort = switch (filter.sort() == null ? "newest" : filter.sort()) {
+        String countSql = hasDiscountFilter
+            ? "SELECT COUNT(*) FROM (" + filtered + ") matches"
+            : "SELECT COUNT(*)" + baseFrom;
+        Long totalObj = jdbc.queryForObject(countSql, params, Long.class);
+        long total = totalObj == null ? 0 : totalObj;
+        if (total == 0) {
+            return new Result(List.of(), 0, null);
+        }
+        String sort = switch (sortKey) {
             case "price_asc" -> "finalPrice IS NULL, finalPrice ASC";
             case "price_desc" -> "finalPrice IS NULL, finalPrice DESC";
             case "discount" -> "discount DESC";
             case "discount_percent" -> "ROUND(discount * 100.0 / NULLIF(minSalePrice, 0)) DESC";
             default -> "productId DESC";
         };
-        params.addValue("limit", size).addValue("offset", (long) page * size);
         var items = jdbc.query(filtered + " ORDER BY " + sort + ", productId DESC LIMIT :limit OFFSET :offset", params,
             (rs, n) -> new Item(rs.getString("productId"), rs.getObject("minSalePrice", Integer.class),
                 rs.getObject("maxSalePrice", Integer.class), rs.getObject("finalPrice", Integer.class)));
-        return new Result(items, total == null ? 0 : total, (long) (page + 1) * size < (total == null ? 0 : total) ? page + 1 : null);
+        return new Result(items, total, (long) (page + 1) * size < total ? page + 1 : null);
     }
 
     public Map<String, Object> filterOptions() {

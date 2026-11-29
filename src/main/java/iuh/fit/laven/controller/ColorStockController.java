@@ -25,11 +25,13 @@ public class ColorStockController {
         @RequestParam(required = false) String colorId,
         @RequestParam(required = false) String colorName,
         @RequestParam(required = false) Integer minStock,
-        @RequestParam(required = false) Integer maxStock
+        @RequestParam(required = false) Integer maxStock,
+        @RequestParam(required = false) Integer page,
+        @RequestParam(required = false) Integer pageSize
     ) {
         return colorStockService.search(
             productId, productName, variantId, size,
-            colorId, colorName, minStock, maxStock, false
+            colorId, colorName, minStock, maxStock, false, page, pageSize
         );
     }
 
@@ -47,19 +49,23 @@ public class ColorStockController {
         @RequestParam(required = false) String colorId,
         @RequestParam(required = false) String colorName,
         @RequestParam(required = false) Integer minStock,
-        @RequestParam(required = false) Integer maxStock
+        @RequestParam(required = false) Integer maxStock,
+        @RequestParam(required = false) Integer page,
+        @RequestParam(required = false) Integer pageSize
     ) {
         return colorStockService.search(
             productId, productName, variantId, size,
-            colorId, colorName, minStock, maxStock, true
+            colorId, colorName, minStock, maxStock, true, page, pageSize
         );
     }
 
     @GetMapping("/staff/stocks/low-stock")
     public List<ColorStock> getLowStock(
-        @RequestParam(defaultValue = "5") int threshold
+        @RequestParam(defaultValue = "5") int threshold,
+        @RequestParam(required = false) Integer page,
+        @RequestParam(required = false) Integer pageSize
     ) {
-        return colorStockService.findLowStock(threshold);
+        return colorStockService.findLowStock(threshold, page, pageSize);
     }
 
     @GetMapping("/staff/stocks/{variantId}/{colorId}")

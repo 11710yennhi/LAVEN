@@ -35,4 +35,17 @@ public interface UserRepository extends JpaRepository<User, String> {
     long countByRole(UserRole role);
 
     long countByRoleAndUserIdStartingWith(UserRole role, String userIdPrefix);
+
+    interface CustomerCounts {
+        long getTotalCustomers();
+        long getNewCustomers();
+    }
+
+    @Query("""
+        SELECT COUNT(u) AS totalCustomers,
+               COALESCE(SUM(CASE WHEN u.userId LIKE CONCAT(:prefix, '%') THEN 1 ELSE 0 END), 0) AS newCustomers
+        FROM User u
+        WHERE u.role = :role
+        """)
+    CustomerCounts summarizeCustomers(@Param("role") UserRole role, @Param("prefix") String prefix);
 }

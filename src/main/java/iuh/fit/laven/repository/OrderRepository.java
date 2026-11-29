@@ -143,4 +143,30 @@ public interface OrderRepository extends JpaRepository<Order, String>, JpaSpecif
         GROUP BY YEAR(o.finalizedAt), MONTH(o.finalizedAt)
         """)
     List<MonthlyTotals> summarizeFinalizedMonths(@Param("start") LocalDateTime start, @Param("end") LocalDateTime end);
+
+    interface DailyComparison {
+        long getTodayOrders();
+        long getTodayAmount();
+        long getYesterdayAmount();
+    }
+
+    @Query("""
+        SELECT COALESCE(SUM(CASE WHEN o.createdAt >= :todayStart THEN 1 ELSE 0 END), 0) AS todayOrders,
+               COALESCE(SUM(CASE WHEN o.createdAt >= :todayStart THEN o.totalAmount ELSE 0 END), 0) AS todayAmount,
+               COALESCE(SUM(CASE WHEN o.createdAt < :todayStart THEN o.totalAmount ELSE 0 END), 0) AS yesterdayAmount
+        FROM Order o
+        WHERE o.createdAt >= :yesterdayStart AND o.createdAt < :tomorrowStart AND o.orderStatus <> :excluded
+        """)
+    DailyComparison summarizeTodayAndYesterday(@Param("yesterdayStart") LocalDateTime yesterdayStart,
+                                               @Param("todayStart") LocalDateTime todayStart,
+                                               @Param("tomorrowStart") LocalDateTime tomorrowStart,
+                                               @Param("excluded") OrderStatus excluded);
+
+    interface PaymentStatusCount {
+        PaymentStatus getStatus();
+        long getOrders();
+    }
+
+    @Query("SELECT o.paymentStatus AS status, COUNT(o) AS orders FROM Order o GROUP BY o.paymentStatus")
+    List<PaymentStatusCount> countGroupedByPaymentStatus();
 }

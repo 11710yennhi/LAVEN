@@ -43,20 +43,23 @@ public class DashboardService {
     public DashboardResponse getDashboard(boolean details) {
         LocalDate today = LocalDate.now(java.time.ZoneId.of("Asia/Ho_Chi_Minh"));
         YearMonth month = YearMonth.from(today);
-        var daily = orders.summarizeCreatedOrders(today.atStartOfDay(), today.plusDays(1).atStartOfDay(),
-            OrderStatus.CANCELLED);
+        var daily = orders.summarizeTodayAndYesterday(today.minusDays(1).atStartOfDay(), today.atStartOfDay(),
+            today.plusDays(1).atStartOfDay(), OrderStatus.CANCELLED);
         var byStatus = new EnumMap<OrderStatus, Long>(OrderStatus.class);
         orders.countGroupedByOrderStatus().forEach(row -> byStatus.put(row.getStatus(), row.getOrders()));
+        var byPayment = new EnumMap<PaymentStatus, Long>(PaymentStatus.class);
+        orders.countGroupedByPaymentStatus().forEach(row -> byPayment.put(row.getStatus(), row.getOrders()));
+        var byReturn = new EnumMap<ReturnStatus, Long>(ReturnStatus.class);
+        returns.countGroupedByStatus().forEach(row -> byReturn.put(row.getStatus(), row.getReturns()));
         long totalOrders = byStatus.values().stream().mapToLong(Long::longValue).sum();
-        long totalCustomers = details ? users.countByRole(UserRole.CUSTOMER) : 0;
         String registeredTodayPrefix = "USR" + today.format(DateTimeFormatter.BASIC_ISO_DATE);
-        long newCustomers = details ? users.countByRoleAndUserIdStartingWith(UserRole.CUSTOMER, registeredTodayPrefix) : 0;
-        var yesterday = orders.summarizeCreatedOrders(today.minusDays(1).atStartOfDay(), today.atStartOfDay(),
-            OrderStatus.CANCELLED);
+        var customerCounts = details ? users.summarizeCustomers(UserRole.CUSTOMER, registeredTodayPrefix) : null;
+        long totalCustomers = customerCounts == null ? 0 : customerCounts.getTotalCustomers();
+        long newCustomers = customerCounts == null ? 0 : customerCounts.getNewCustomers();
         var todo = new Todo(byStatus.getOrDefault(OrderStatus.PENDING, 0L),
-            orders.countByPaymentStatus(PaymentStatus.WAITING), byStatus.getOrDefault(OrderStatus.CONFIRMED, 0L),
-            orders.countByPaymentStatus(PaymentStatus.REFUND_PENDING),
-            returns.countByStatus(ReturnStatus.REQUESTED), returns.countByStatus(ReturnStatus.IN_TRANSIT));
+            byPayment.getOrDefault(PaymentStatus.WAITING, 0L), byStatus.getOrDefault(OrderStatus.CONFIRMED, 0L),
+            byPayment.getOrDefault(PaymentStatus.REFUND_PENDING, 0L),
+            byReturn.getOrDefault(ReturnStatus.REQUESTED, 0L), byReturn.getOrDefault(ReturnStatus.IN_TRANSIT, 0L));
         long provisional = orders.sumUnfinalizedOrders(OrderStatus.COMPLETED);
 
         var monthly = orders.summarizeFinalizedMonths(month.minusMonths(5).atDay(1).atStartOfDay(),
@@ -75,7 +78,8 @@ public class DashboardService {
                 Math.toIntExact(o.getItemCount())))
             .toList();
 
-        long lowStockCount = inventory.countActiveLowStock(ColorStockRepository.LOW_STOCK_THRESHOLD);
+        var stockSummary = inventory.summarizeActiveLowStock(ColorStockRepository.LOW_STOCK_THRESHOLD);
+        long lowStockCount = stockSummary.getLowStockCount();
         List<ColorStock> stocks = !details ? List.of() : inventory.findActiveLowStock(ColorStockRepository.LOW_STOCK_THRESHOLD, PageRequest.of(0, 6));
         List<String> productIds = stocks.stream().map(s -> s.getVariant().getProduct().getProductId()).distinct().toList();
         Map<String, String> covers = details ? productImages.findCoverUrls(productIds) : Map.of();
@@ -89,10 +93,11 @@ public class DashboardService {
         }).toList();
 
         Revenue current = revenue.getLast();
-        return new DashboardResponse(todo, new Today(daily.getOrders(), daily.getAmount(), newCustomers, daily.getAmount() - yesterday.getAmount()),
+        return new DashboardResponse(todo, new Today(daily.getTodayOrders(), daily.getTodayAmount(), newCustomers,
+            daily.getTodayAmount() - daily.getYesterdayAmount()),
             new Month(current.revenue(), current.orders()),
             provisional, revenue, byStatus, totalOrders,
-            totalCustomers, lowStockCount, inventory.countActiveLowStock(0), lowStock, recent);
+            totalCustomers, lowStockCount, stockSummary.getOutOfStockCount(), lowStock, recent);
     }
 
 }

@@ -46,7 +46,12 @@ public interface ProductImageRepository extends JpaRepository<ProductImage, Stri
     List<ProductImage> search(
         @Param("productId") String productId,
         @Param("productName") String productName,
-        @Param("productImageId") String productImageId
+        @Param("productImageId") String productImageId,
+        org.springframework.data.domain.Pageable pageable
     );
+
+    default List<ProductImage> search(String productId, String productName, String productImageId) {
+        return search(productId, productName, productImageId, org.springframework.data.domain.Pageable.unpaged());
+    }
     boolean existsByImageUrl(String imageUrl);
 }

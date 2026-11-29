@@ -17,12 +17,25 @@ public class ColorController {
         this.colorService = colorService;
     }
 
+    private volatile List<Color> cachedPublicColors;
+    private volatile long publicColorsCachedAtMs;
+
     @GetMapping("/public/colors")
     public List<Color> getPublicColors(
         @RequestParam(required = false) String keyword,
         @RequestParam(required = false) String colorId,
         @RequestParam(required = false) String name
     ) {
+        if (keyword == null && colorId == null && name == null) {
+            long now = System.currentTimeMillis();
+            if (cachedPublicColors != null && now - publicColorsCachedAtMs < 120_000L) {
+                return cachedPublicColors;
+            }
+            List<Color> fresh = colorService.search(null, null, null);
+            cachedPublicColors = fresh;
+            publicColorsCachedAtMs = now;
+            return fresh;
+        }
         return colorService.search(keyword, colorId, name);
     }
 
@@ -37,7 +50,9 @@ public class ColorController {
 
     @PostMapping("/staff/colors")
     public Color createColor(@Valid @RequestBody Color color) {
-        return colorService.create(color);
+        Color created = colorService.create(color);
+        cachedPublicColors = null;
+        return created;
     }
 
     @PutMapping("/staff/colors/{colorId}")
@@ -45,6 +60,8 @@ public class ColorController {
         @PathVariable String colorId,
         @Valid @RequestBody Color color
     ) {
-        return colorService.update(colorId, color);
+        Color updated = colorService.update(colorId, color);
+        cachedPublicColors = null;
+        return updated;
     }
 }

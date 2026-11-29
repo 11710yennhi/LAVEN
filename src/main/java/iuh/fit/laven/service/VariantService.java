@@ -51,6 +51,19 @@ public class VariantService {
                                 Double minLength, Double maxLength,
                                 Double minWidth, Double maxWidth,
                                 Double minHeight, Double maxHeight, boolean includeInactive) {
+        return search(productId, productName, keyword, variantId, size, minWeight, maxWeight, minCapacity, maxCapacity,
+            minLength, maxLength, minWidth, maxWidth, minHeight, maxHeight, includeInactive, null, null);
+    }
+
+    @Transactional(readOnly = true)
+    public List<Variant> search(String productId, String productName, String keyword,
+                                String variantId, String size,
+                                Double minWeight, Double maxWeight,
+                                Double minCapacity, Double maxCapacity,
+                                Double minLength, Double maxLength,
+                                Double minWidth, Double maxWidth,
+                                Double minHeight, Double maxHeight, boolean includeInactive,
+                                Integer page, Integer pageSize) {
         validateRange(minWeight, maxWeight, "cân nặng");
         validateRange(minCapacity, maxCapacity, "dung tích");
         validateRange(minLength, maxLength, "chiều dài");
@@ -64,17 +77,30 @@ public class VariantService {
             minCapacity, maxCapacity,
             minLength, maxLength,
             minWidth, maxWidth,
-            minHeight, maxHeight, includeInactive
+            minHeight, maxHeight, includeInactive,
+            toPageable(page, pageSize)
         );
+    }
+
+    private static org.springframework.data.domain.Pageable toPageable(Integer page, Integer pageSize) {
+        if (page == null && pageSize == null) {
+            return org.springframework.data.domain.Pageable.unpaged();
+        }
+        int p = page == null ? 0 : page;
+        int s = pageSize == null ? 20 : pageSize;
+        if (p < 0 || s < 1 || s > 100 || p > Integer.MAX_VALUE / s) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Số trang không hợp lệ");
+        }
+        return org.springframework.data.domain.PageRequest.of(p, s);
     }
 
     @Transactional(readOnly = true)
     public List<Variant> searchPublic(String productId, String productName, String keyword, String variantId, String size,
                                       Double minWeight, Double maxWeight, Double minCapacity, Double maxCapacity,
                                       Double minLength, Double maxLength, Double minWidth, Double maxWidth,
-                                      Double minHeight, Double maxHeight) {
+                                      Double minHeight, Double maxHeight, Integer page, Integer pageSize) {
         return search(productId, productName, keyword, variantId, size, minWeight, maxWeight, minCapacity, maxCapacity,
-            minLength, maxLength, minWidth, maxWidth, minHeight, maxHeight, false);
+            minLength, maxLength, minWidth, maxWidth, minHeight, maxHeight, false, page, pageSize);
     }
 
     public StaffVariantResponse create(String productId, Variant variant) {

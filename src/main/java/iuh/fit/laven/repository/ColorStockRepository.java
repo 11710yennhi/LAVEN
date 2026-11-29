@@ -69,8 +69,17 @@ public interface ColorStockRepository extends JpaRepository<ColorStock, ColorSto
         @Param("colorName") String colorName,
         @Param("minStock") Integer minStock,
         @Param("maxStock") Integer maxStock,
-        @Param("includeInactive") boolean includeInactive
+        @Param("includeInactive") boolean includeInactive,
+        Pageable pageable
     );
+
+    default List<ColorStock> search(
+        String productId, String productName, String variantId, String size,
+        String colorId, String colorName, Integer minStock, Integer maxStock, boolean includeInactive
+    ) {
+        return search(productId, productName, variantId, size, colorId, colorName, minStock, maxStock,
+            includeInactive, Pageable.unpaged());
+    }
     Optional<ColorStock> findByVariant_VariantIdAndColor_ColorId(String variantVariantId, String colorColorId);
 
     @Lock(LockModeType.PESSIMISTIC_WRITE)
@@ -91,6 +100,19 @@ public interface ColorStockRepository extends JpaRepository<ColorStock, ColorSto
         WHERE s.stock <= :threshold AND p.status = true AND p.category.status = true
         """)
     long countActiveLowStock(@Param("threshold") int threshold);
+
+    interface LowStockSummary {
+        long getLowStockCount();
+        long getOutOfStockCount();
+    }
+
+    @Query("""
+        SELECT COUNT(s) AS lowStockCount,
+               COALESCE(SUM(CASE WHEN s.stock = 0 THEN 1 ELSE 0 END), 0) AS outOfStockCount
+        FROM ColorStock s JOIN s.variant v JOIN v.product p
+        WHERE s.stock <= :threshold AND p.status = true AND p.category.status = true
+        """)
+    LowStockSummary summarizeActiveLowStock(@Param("threshold") int threshold);
 
     @Query("""
         SELECT DISTINCT p.productId FROM ColorStock s JOIN s.variant v JOIN v.product p

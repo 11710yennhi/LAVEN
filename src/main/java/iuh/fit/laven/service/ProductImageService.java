@@ -66,7 +66,22 @@ public class ProductImageService {
 
     @Transactional(readOnly = true)
     public List<ProductImage> search(String productId, String productName, String productImageId) {
-        return imageRepository.search(blank(productId), blank(productName), blank(productImageId));
+        return search(productId, productName, productImageId, null, null);
+    }
+
+    @Transactional(readOnly = true)
+    public List<ProductImage> search(String productId, String productName, String productImageId,
+                                     Integer page, Integer pageSize) {
+        org.springframework.data.domain.Pageable pageable = org.springframework.data.domain.Pageable.unpaged();
+        if (page != null || pageSize != null) {
+            int p = page == null ? 0 : page;
+            int s = pageSize == null ? 20 : pageSize;
+            if (p < 0 || s < 1 || s > 100 || p > Integer.MAX_VALUE / s) {
+                throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Số trang không hợp lệ");
+            }
+            pageable = org.springframework.data.domain.PageRequest.of(p, s);
+        }
+        return imageRepository.search(blank(productId), blank(productName), blank(productImageId), pageable);
     }
 
     /**

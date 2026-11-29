@@ -70,7 +70,7 @@ public class DashboardSalesService {
         long revenue = 0;
         for (RevenueOrder order : orders) {
             boolean returned = countedReturn(order);
-            long refund = returned ? order.refundAmount() : 0;
+            long refund = returned && order.refundAmount() != null ? order.refundAmount() : 0;
             revenue += order.totalAmount() - refund;
             Map<String, CategoryRevenue> retained = new TreeMap<>();
             for (Object[] row : byOrder.getOrDefault(order.orderId(), List.of())) {

@@ -17,12 +17,25 @@ public class ShipCostController {
         this.shipCostService = shipCostService;
     }
 
+    private volatile List<ShipCost> cachedPublicShipCosts;
+    private volatile long publicShipCostsCachedAtMs;
+
     @GetMapping("/public/ship-costs")
     public List<ShipCost> searchPublicShipCosts(
         @RequestParam(required = false) String city,
         @RequestParam(required = false) Integer minPriceShip,
         @RequestParam(required = false) Integer maxPriceShip
     ) {
+        if (city == null && minPriceShip == null && maxPriceShip == null) {
+            long now = System.currentTimeMillis();
+            if (cachedPublicShipCosts != null && now - publicShipCostsCachedAtMs < 120_000L) {
+                return cachedPublicShipCosts;
+            }
+            List<ShipCost> fresh = shipCostService.search(null, null, null);
+            cachedPublicShipCosts = fresh;
+            publicShipCostsCachedAtMs = now;
+            return fresh;
+        }
         return shipCostService.search(city, minPriceShip, maxPriceShip);
     }
 
@@ -47,7 +60,9 @@ public class ShipCostController {
 
     @PostMapping("/staff/ship-costs")
     public ShipCost createShipCost(@Valid @RequestBody ShipCost shipCost) {
-        return shipCostService.create(shipCost);
+        ShipCost created = shipCostService.create(shipCost);
+        cachedPublicShipCosts = null;
+        return created;
     }
 
     @PutMapping("/staff/ship-costs/{shipCostId}")
@@ -55,6 +70,8 @@ public class ShipCostController {
         @PathVariable int shipCostId,
         @Valid @RequestBody ShipCost shipCost
     ) {
-        return shipCostService.update(shipCostId, shipCost);
+        ShipCost updated = shipCostService.update(shipCostId, shipCost);
+        cachedPublicShipCosts = null;
+        return updated;
     }
 }

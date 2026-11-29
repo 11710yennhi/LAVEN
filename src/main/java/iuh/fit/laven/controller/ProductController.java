@@ -58,8 +58,20 @@ public class ProductController {
                 covers.get(row.productId()), row.finalPrice(), colors.getOrDefault(row.productId(), List.of()))).toList(), page.total(), page.nextPage());
     }
 
+    private volatile Map<String, Object> cachedFilterOptions;
+    private volatile long filterOptionsCachedAtMs;
+
     @GetMapping("/public/filter-options")
-    public Map<String, Object> filterOptions() { return catalog.filterOptions(); }
+    public Map<String, Object> filterOptions() {
+        long now = System.currentTimeMillis();
+        if (cachedFilterOptions != null && now - filterOptionsCachedAtMs < 120_000L) {
+            return cachedFilterOptions;
+        }
+        Map<String, Object> fresh = catalog.filterOptions();
+        cachedFilterOptions = fresh;
+        filterOptionsCachedAtMs = now;
+        return fresh;
+    }
 
     @GetMapping("/public/products")
     public List<ProductResponse> searchPublicProducts(
@@ -73,12 +85,14 @@ public class ProductController {
         @RequestParam(required = false) String size,
         @RequestParam(required = false) String colorId,
         @RequestParam(required = false) Integer minPrice,
-        @RequestParam(required = false) Integer maxPrice
+        @RequestParam(required = false) Integer maxPrice,
+        @RequestParam(required = false) Integer page,
+        @RequestParam(required = false) Integer pageSize
     ) {
         List<Product> products = productService.search(
             keyword, productId, productName, categoryId, brand, origin,
             material, size, colorId, minPrice, maxPrice,
-            null, null, null, false
+            null, null, null, false, page, pageSize
         );
         var coverUrls = productImageService.findCoverUrls(products.stream().map(Product::getProductId).toList());
         var priceRanges = productService.findSalePriceRanges(products);
@@ -133,13 +147,14 @@ public class ProductController {
         @RequestParam(required = false) Integer maxPrice,
         @RequestParam(required = false) Integer minOriginalPrice,
         @RequestParam(required = false) Integer maxOriginalPrice,
-        @RequestParam(required = false) Boolean status, @RequestParam(defaultValue = "false") boolean lowStock
+        @RequestParam(required = false) Boolean status, @RequestParam(defaultValue = "false") boolean lowStock,
+        @RequestParam(required = false) Integer page, @RequestParam(required = false) Integer pageSize
     ) {
         // minOriginalPrice/maxOriginalPrice: lọc theo giá nhập của biến thể (có ít nhất 1 size nằm trong khoảng)
         List<Product> products = productService.search(
             keyword, productId, productName, categoryId, brand, origin,
             material, size, colorId, minPrice, maxPrice,
-            minOriginalPrice, maxOriginalPrice, status, true
+            minOriginalPrice, maxOriginalPrice, status, true, page, pageSize
         );
         if (lowStock) {
             var lowStockIds = stocks.findActiveLowStockProductIds(
@@ -190,7 +205,9 @@ public class ProductController {
 
     @PostMapping("/staff/products")
     public StaffProductResponse createProduct(@Valid @RequestBody Product product) {
-        return toStaffResponse(productService.create(product));
+        StaffProductResponse created = toStaffResponse(productService.create(product));
+        cachedFilterOptions = null;
+        return created;
     }
 
     @PutMapping("/staff/products/{productId}")
@@ -198,12 +215,16 @@ public class ProductController {
         @PathVariable String productId,
         @Valid @RequestBody Product product
     ) {
-        return toStaffResponse(productService.update(productId, product));
+        StaffProductResponse updated = toStaffResponse(productService.update(productId, product));
+        cachedFilterOptions = null;
+        return updated;
     }
 
     @PostMapping("/staff/products/{productId}/changes")
     public StaffProductResponse patchProduct(@PathVariable String productId, @RequestBody Map<String, JsonNode> changes) {
-        return toStaffResponse(productService.patch(productId, changes));
+        StaffProductResponse updated = toStaffResponse(productService.patch(productId, changes));
+        cachedFilterOptions = null;
+        return updated;
     }
 
     @DeleteMapping("/staff/products/{productId}")
@@ -211,7 +232,9 @@ public class ProductController {
         @PathVariable String productId,
         @RequestParam(required = false) String reason
     ) {
-        return toStaffResponse(productService.deactivate(productId, reason));
+        StaffProductResponse deactivated = toStaffResponse(productService.deactivate(productId, reason));
+        cachedFilterOptions = null;
+        return deactivated;
     }
 
     private StaffProductResponse toStaffResponse(Product product) {

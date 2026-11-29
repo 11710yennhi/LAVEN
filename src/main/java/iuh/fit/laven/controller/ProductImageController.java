@@ -76,18 +76,22 @@ public class ProductImageController {
     public List<ProductImage> searchPublicImages(
         @RequestParam(required = false) String productId,
         @RequestParam(required = false) String productName,
-        @RequestParam(required = false) String productImageId
+        @RequestParam(required = false) String productImageId,
+        @RequestParam(required = false) Integer page,
+        @RequestParam(required = false) Integer pageSize
     ) {
-        return productImageService.search(productId, productName, productImageId);
+        return productImageService.search(productId, productName, productImageId, page, pageSize);
     }
 
     @GetMapping("/staff/images")
     public List<ProductImage> searchImages(
         @RequestParam(required = false) String productId,
         @RequestParam(required = false) String productName,
-        @RequestParam(required = false) String productImageId
+        @RequestParam(required = false) String productImageId,
+        @RequestParam(required = false) Integer page,
+        @RequestParam(required = false) Integer pageSize
     ) {
-        return productImageService.search(productId, productName, productImageId);
+        return productImageService.search(productId, productName, productImageId, page, pageSize);
     }
 
     @GetMapping("/public/products/{productId}/images")
