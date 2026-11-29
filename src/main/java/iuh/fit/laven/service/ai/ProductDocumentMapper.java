@@ -103,7 +103,7 @@ public class ProductDocumentMapper {
     }
 
     /**
-     * Cột id của bảng product_vectors có kiểu UUID, còn productId là "PRO...".
+     * Cột id của bảng product_vectors (TiDB) là VARCHAR(36), lưu chuỗi dạng UUID; còn productId là "PRO...".
      * Sinh UUID CỐ ĐỊNH từ productId: cùng sản phẩm luôn ra cùng UUID,
      * nên index lại sẽ ghi đè bản cũ chứ không tạo bản trùng.
      */

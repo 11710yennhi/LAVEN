@@ -106,7 +106,9 @@ public class SemanticSearchService {
 
         // Lấy dư gấp 3 vì sau đó còn lọc khoảng giá và bỏ sản phẩm ngừng bán
         Map<String, Double> scores = vectorSearch(text, category, limit * 3, Set.of());
-        List<Item> items = toItems(scores, minPrice, maxPrice, limit, Map.of());
+        // Lấy ảnh bìa giống trang danh sách sản phẩm; thiếu ảnh thì frontend chỉ vẽ hình minh họa
+        var covers = productImageService.findCoverUrls(List.copyOf(scores.keySet()));
+        List<Item> items = toItems(scores, minPrice, maxPrice, limit, covers);
         if (!items.isEmpty()) {
             return new SemanticSearchResponse(text, false, items);
         }
@@ -203,8 +205,10 @@ public class SemanticSearchService {
     private List<Item> keywordSearch(String query, String categoryId,
                                      Integer minPrice, Integer maxPrice, int limit) {
         List<ScopedPromotion> actives = promotionService.loadActiveProductPromotions();
-        return productService.search(query, categoryId, null, null, null, null, null, null, false).stream()
-                .map(p -> toItem(p, null, actives, minPrice, maxPrice, null))
+        List<Product> candidates = productService.search(query, categoryId, null, null, null, null, null, null, false);
+        var covers = productImageService.findCoverUrls(candidates.stream().map(Product::getProductId).toList());
+        return candidates.stream()
+                .map(p -> toItem(p, null, actives, minPrice, maxPrice, covers.get(p.getProductId())))
                 .filter(Objects::nonNull)
                 .limit(limit)
                 .toList();
