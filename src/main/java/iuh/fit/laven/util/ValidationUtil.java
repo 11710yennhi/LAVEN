@@ -52,9 +52,19 @@ public final class ValidationUtil {
         return phone;
     }
 
+    /** Độ dài tối thiểu của mật khẩu mới, khớp với kiểm tra ở frontend. */
+    public static final int PASSWORD_MIN_LENGTH = 8;
+
+    /**
+     * Kiểm tra mật khẩu MỚI (đăng ký, đặt lại, đổi mật khẩu, Admin tạo nhân viên).
+     * Không dùng cho đăng nhập: tài khoản cũ có mật khẩu ngắn hơn vẫn đăng nhập được.
+     */
     public static void validatePassword(String password) {
         if (password == null || password.isBlank()) {
             throw bad("Mật khẩu không được rỗng");
+        }
+        if (password.length() < PASSWORD_MIN_LENGTH) {
+            throw bad("Mật khẩu tối thiểu 8 ký tự");
         }
     }
 
