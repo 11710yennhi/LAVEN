@@ -11,6 +11,7 @@ import iuh.fit.laven.repository.BankTransactionRepository;
 import iuh.fit.laven.repository.OrderRepository;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.springframework.http.HttpStatus;
 import org.springframework.test.util.ReflectionTestUtils;
 
 import java.util.Optional;
@@ -48,24 +49,30 @@ class BankPaymentServiceTest {
     }
 
     @Test
-    void wrongAccountOrAmountDoesNotMarkPaid() {
+    void wrongAccountDoesNotMarkPaid() {
         SepayWebhookRequest transfer = incomingTransfer();
         transfer.setAccountNumber("other-account");
         service.processWebhook("Apikey secret", transfer);
         verifyNoInteractions(orders, transactions);
+    }
 
-        transfer.setAccountNumber("5817102004");
+    @Test
+    void insufficientAmountDoesNotMarkPaid() {
+        SepayWebhookRequest transfer = incomingTransfer();
         transfer.setTransferAmount(1900L);
         Order order = pendingOrder();
         when(orders.findByOrderIdForUpdate(orderId)).thenReturn(Optional.of(order));
         service.processWebhook("Apikey secret", transfer);
         assertEquals(PaymentStatus.PENDING, order.getPaymentStatus());
+        assertNull(order.getPaidAt());
         verify(transactions, never()).save(any());
     }
 
     @Test
     void wrongApiKeyIsRejectedBeforeReadingOrder() {
-        assertThrows(AppException.class, () -> service.processWebhook("Apikey wrong", incomingTransfer()));
+        AppException error = assertThrows(AppException.class,
+                () -> service.processWebhook("Apikey wrong", incomingTransfer()));
+        assertEquals(HttpStatus.UNAUTHORIZED, error.getStatus());
         verifyNoInteractions(orders, transactions);
     }
 
@@ -74,6 +81,37 @@ class BankPaymentServiceTest {
         when(transactions.existsById("100368418")).thenReturn(true);
         assertEquals("Giao dịch đã xử lý", service.processWebhook("Apikey secret", incomingTransfer()));
         verifyNoInteractions(orders);
+        verify(transactions, never()).save(any());
+    }
+
+    @Test
+    void outgoingTransferIsIgnored() {
+        SepayWebhookRequest transfer = incomingTransfer();
+        transfer.setTransferType("out");
+
+        assertEquals("Bỏ qua giao dịch không phải tiền vào",
+                service.processWebhook("Apikey secret", transfer));
+        verifyNoInteractions(orders, transactions);
+    }
+
+    @Test
+    void missingOrderCodeDoesNotMarkPaid() {
+        SepayWebhookRequest transfer = incomingTransfer();
+        transfer.setContent("CHUYEN TIEN MUA VALI");
+
+        assertEquals("Không tìm thấy mã đơn trong nội dung chuyển khoản",
+                service.processWebhook("Apikey secret", transfer));
+        verifyNoInteractions(orders);
+        verify(transactions, never()).save(any());
+    }
+
+    @Test
+    void nonexistentOrderDoesNotSaveTransaction() {
+        when(orders.findByOrderIdForUpdate(orderId)).thenReturn(Optional.empty());
+
+        assertEquals("Giao dịch không khớp đơn đang chờ thanh toán",
+                service.processWebhook("Apikey secret", incomingTransfer()));
+        verify(orders).findByOrderIdForUpdate(orderId);
         verify(transactions, never()).save(any());
     }
 
