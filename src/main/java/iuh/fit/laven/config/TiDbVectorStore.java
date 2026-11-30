@@ -3,6 +3,7 @@ package iuh.fit.laven.config;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import jakarta.annotation.PostConstruct;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.ai.document.Document;
 import org.springframework.ai.embedding.EmbeddingModel;
@@ -22,8 +23,9 @@ import java.util.regex.Pattern;
 /**
  * VectorStore chạy trên TiDB (thay cho MariaDBVectorStore của thư viện spring-ai-starter-vector-store-mariadb).
  *
- * Bảng (tạo tay 1 lần, xem src/main/resources/sql/tidb_product_vectors.sql):
+ * Bảng (tự tạo khi khởi động nếu chưa có, xem createTableIfMissing):
  *   product_vectors(id VARCHAR(36) PK, content TEXT, metadata JSON, embedding VECTOR(768))
+ * Bảng này không phải entity: cột VECTOR là kiểu riêng của TiDB mà Hibernate không tạo được.
  *
  * Các service AI (ProductIndexService, SemanticSearchService) chỉ gọi 3 việc của VectorStore,
  * nên không phải sửa:
@@ -43,11 +45,14 @@ public class TiDbVectorStore implements VectorStore {
     private final EmbeddingModel embeddingModel;
     private final ObjectMapper objectMapper;
     private final String table;
+    /** Số chiều vector, lấy đúng cấu hình của Gemini để bảng và vector luôn khớp nhau (768). */
+    private final int dimensions;
 
     public TiDbVectorStore(JdbcTemplate jdbcTemplate,
                            EmbeddingModel embeddingModel,
                            ObjectMapper objectMapper,
-                           @Value("${app.ai.vector-table:product_vectors}") String table) {
+                           @Value("${app.ai.vector-table:product_vectors}") String table,
+                           @Value("${spring.ai.google.genai.embedding.text.options.dimensions:768}") int dimensions) {
         // Tên bảng được ghép thẳng vào câu SQL nên chỉ cho phép chữ, số, gạch dưới
         if (!SAFE_NAME.matcher(table).matches()) {
             throw new IllegalStateException("Tên bảng vector không hợp lệ: " + table);
@@ -56,6 +61,30 @@ public class TiDbVectorStore implements VectorStore {
         this.embeddingModel = embeddingModel;
         this.objectMapper = objectMapper;
         this.table = table;
+        this.dimensions = dimensions;
+    }
+
+    // ===================== Tạo bảng khi khởi động =====================
+
+    /**
+     * Chạy 1 lần lúc backend khởi động: bảng chưa có thì tạo, có rồi thì bỏ qua (IF NOT EXISTS).
+     * Không DROP, không đụng dữ liệu cũ. Lỗi (vd database không phải TiDB, thiếu quyền) chỉ ghi log,
+     * app vẫn chạy; khi đó tìm kiếm AI tự chuyển sang tìm theo từ khóa như trước.
+     */
+    @PostConstruct
+    void createTableIfMissing() {
+        String sql = "CREATE TABLE IF NOT EXISTS " + table + " ("
+                + "id VARCHAR(36) NOT NULL, "          // UUID sinh cố định từ productId
+                + "content TEXT, "                     // đoạn mô tả sản phẩm đã tạo vector
+                + "metadata JSON, "                    // productId, categoryId, brand, status
+                + "embedding VECTOR(" + dimensions + ") NOT NULL, "
+                + "PRIMARY KEY (id))";
+        try {
+            jdbcTemplate.execute(sql);
+            log.info("Đã kiểm tra bảng vector {} (VECTOR({}))", table, dimensions);
+        } catch (Exception e) {
+            log.warn("Không tạo được bảng vector {}, tìm kiếm AI sẽ chưa dùng được: {}", table, e.getMessage());
+        }
     }
 
     // ===================== Thêm / ghi đè =====================
