@@ -222,3 +222,17 @@ SEPAY_API_KEY=your_sepay_webhook_api_key
   ```
 
 *(Xem thêm chi tiết tích hợp SePay và Firebase Chat tại [PAYMENT_CHAT_INTEGRATION.md](./PAYMENT_CHAT_INTEGRATION.md)).*
+
+---
+
+## 8. Tài liệu API (Swagger)
+
+Backend dùng **springdoc-openapi** để tự sinh tài liệu API từ các controller. Tài liệu **công khai**, không cần đăng nhập.
+
+- Giao diện: `http://localhost:8080/swagger-ui.html`
+- Tài liệu JSON (OpenAPI): `http://localhost:8080/api-docs`. **Lưu ý:** đường dẫn đã đổi từ mặc định `/v3/api-docs` thành `/api-docs` (cấu hình `springdoc.api-docs.path` trong `application.properties`).
+
+**Lưu ý khi dùng:**
+- Xem tài liệu không cần quyền, nhưng gọi thử ("Try it out") các API cần đăng nhập vẫn bị 401. Hiện chưa có nút Authorize để nhập JWT, nên "Try it out" chỉ dùng được với API công khai (`/api/public/**`, `/api/auth/**`). API cần đăng nhập gọi bằng Postman.
+- Bộ lọc dạng object (ví dụ `GET /api/staff/orders`, `GET /api/staff/returns`) đang hiện thành một ô `filter`. Khi gọi thật thì truyền từng query param như bình thường.
+- Khi deploy thật, cân nhắc tắt Swagger bằng `springdoc.api-docs.enabled=false` và `springdoc.swagger-ui.enabled=false` để không lộ danh sách API.
