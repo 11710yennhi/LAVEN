@@ -37,7 +37,7 @@ public class StatisticsResponse {
     /** Biến thể-màu sắp hết hàng (stock ≤ 5) của sản phẩm đang bán */
     private List<LowStock> lowStocks;
 
-    /** Số đơn theo trạng thái hiện tại (toàn hệ thống) */
+    /** Số đơn đặt trong tháng M (theo createdAt), nhóm theo trạng thái hiện tại */
     private Map<OrderStatus, Long> orderCountByStatus;
 
     /** Chi phí ship chiều về phát sinh trong tháng M theo loại phiếu */

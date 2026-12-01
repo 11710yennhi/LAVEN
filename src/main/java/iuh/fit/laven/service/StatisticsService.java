@@ -128,7 +128,7 @@ public class StatisticsService {
                 .provisionalOrderCount(((Number) provisional[1]).longValue())
                 .bestSellers(findBestSellers(start, end, topLimit))
                 .lowStocks(findLowStocks())
-                .orderCountByStatus(countOrdersByStatus())
+                .orderCountByStatus(countOrdersByStatus(start, end))
                 .returnCosts(sumReturnCosts(start, end))
                 .stockByCategory(sumStockByCategory())
                 .promotionSummary(summarizePromotions(start, end))
@@ -370,14 +370,22 @@ public class StatisticsService {
         return value == null ? 0L : ((Number) value).longValue();
     }
 
-    /** Số đơn theo trạng thái; trạng thái không có đơn trả về 0. */
-    private Map<OrderStatus, Long> countOrdersByStatus() {
+    /**
+     * Số đơn ĐẶT trong tháng M (createdAt trong tháng), nhóm theo trạng thái hiện tại của đơn.
+     * Trạng thái không có đơn trả về 0.
+     */
+    private Map<OrderStatus, Long> countOrdersByStatus(LocalDateTime start, LocalDateTime end) {
         Map<OrderStatus, Long> result = new EnumMap<>(OrderStatus.class);
         for (OrderStatus status : OrderStatus.values()) {
             result.put(status, 0L);
         }
-        List<Object[]> rows = entityManager.createQuery(
-                        "SELECT o.orderStatus, COUNT(o) FROM Order o GROUP BY o.orderStatus", Object[].class)
+        List<Object[]> rows = entityManager.createQuery("""
+                SELECT o.orderStatus, COUNT(o) FROM Order o
+                WHERE o.createdAt >= :start AND o.createdAt < :end
+                GROUP BY o.orderStatus
+                """, Object[].class)
+                .setParameter("start", start)
+                .setParameter("end", end)
                 .getResultList();
         for (Object[] row : rows) {
             result.put((OrderStatus) row[0], ((Number) row[1]).longValue());
