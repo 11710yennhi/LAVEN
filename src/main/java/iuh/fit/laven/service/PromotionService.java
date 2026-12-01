@@ -62,10 +62,9 @@ public class PromotionService {
     // =====================================================================
     @Transactional(readOnly = true)
     public List<PromotionResponse> listPublic() {
-        return promotionRepository.findByCustomerIsNull().stream()
+        return toResponses(promotionRepository.findByCustomerIsNull().stream()
                 .filter(p -> !TEMPLATE_CODE.equals(p.getCode()))
-                .map(this::toResponse)
-                .toList();
+                .toList());
     }
 
     @Transactional(readOnly = true)
@@ -113,14 +112,13 @@ public class PromotionService {
     @Transactional(readOnly = true)
     public List<PromotionResponse> listForCustomer(String customerId) {
         LocalDate today = LocalDate.now();
-        return promotionRepository
+        return toResponses(promotionRepository
                 .findByStatusTrueAndStartDateLessThanEqualAndEndDateGreaterThanEqual(today, today).stream()
                 .filter(p -> p.getApplyType() != PromotionApplyType.PRODUCT)
                 .filter(p -> !TEMPLATE_CODE.equals(p.getCode()))
                 .filter(p -> p.getCustomer() == null || customerId.equals(p.getCustomer().getUserId()))
                 .filter(p -> !hasCustomerUsed(p, customerId))
-                .map(this::toResponse)
-                .toList();
+                .toList());
     }
 
     // =====================================================================
@@ -128,7 +126,7 @@ public class PromotionService {
     // =====================================================================
     @Transactional(readOnly = true)
     public List<PromotionResponse> listCompensation() {
-        return promotionRepository.findByCustomerIsNotNull().stream().map(this::toResponse).toList();
+        return toResponses(promotionRepository.findByCustomerIsNotNull());
     }
 
     @Transactional
@@ -600,7 +598,43 @@ public class PromotionService {
         return result;
     }
 
+    /** 1 khuyến mãi: 3 câu lấy phạm vi áp dụng (dùng cho xem chi tiết, tạo, sửa). */
     private PromotionResponse toResponse(Promotion p) {
+        String id = p.getPromotionId();
+        return toResponse(p,
+                promotionBrandRepository.findByPromotion_PromotionId(id).stream()
+                        .map(x -> x.getId().getBrand()).toList(),
+                promotionCategoryRepository.findByPromotion_PromotionId(id).stream()
+                        .map(x -> x.getId().getCategoryId()).toList(),
+                promotionProductRepository.findByPromotion_PromotionId(id).stream()
+                        .map(x -> x.getId().getProductId()).toList());
+    }
+
+    /**
+     * Danh sách khuyến mãi: lấy phạm vi áp dụng của CẢ danh sách bằng 3 câu IN rồi gom theo promotionId,
+     * tránh N+1 (trước đây mỗi khuyến mãi chạy thêm 3 câu).
+     */
+    private List<PromotionResponse> toResponses(List<Promotion> promotions) {
+        if (promotions.isEmpty()) {
+            return List.of();
+        }
+        List<String> ids = promotions.stream().map(Promotion::getPromotionId).toList();
+        var brands = promotionBrandRepository.findById_PromotionIdIn(ids).stream().collect(Collectors.groupingBy(
+                x -> x.getId().getPromotionId(), Collectors.mapping(x -> x.getId().getBrand(), Collectors.toList())));
+        var categories = promotionCategoryRepository.findById_PromotionIdIn(ids).stream().collect(Collectors.groupingBy(
+                x -> x.getId().getPromotionId(), Collectors.mapping(x -> x.getId().getCategoryId(), Collectors.toList())));
+        var products = promotionProductRepository.findById_PromotionIdIn(ids).stream().collect(Collectors.groupingBy(
+                x -> x.getId().getPromotionId(), Collectors.mapping(x -> x.getId().getProductId(), Collectors.toList())));
+        return promotions.stream()
+                .map(p -> toResponse(p,
+                        brands.getOrDefault(p.getPromotionId(), List.of()),
+                        categories.getOrDefault(p.getPromotionId(), List.of()),
+                        products.getOrDefault(p.getPromotionId(), List.of())))
+                .toList();
+    }
+
+    private PromotionResponse toResponse(Promotion p, List<String> brands,
+                                         List<String> categoryIds, List<String> productIds) {
         String id = p.getPromotionId();
         return PromotionResponse.builder()
                 .promotionId(id)
@@ -617,12 +651,9 @@ public class PromotionService {
                 .status(p.isStatus())
                 .customerId(p.getCustomer() == null ? null : p.getCustomer().getUserId())
                 .maxOrderUsage(p.getMaxOrderUsage())
-                .brands(promotionBrandRepository.findByPromotion_PromotionId(id).stream()
-                        .map(x -> x.getId().getBrand()).toList())
-                .categoryIds(promotionCategoryRepository.findByPromotion_PromotionId(id).stream()
-                        .map(x -> x.getId().getCategoryId()).toList())
-                .productIds(promotionProductRepository.findByPromotion_PromotionId(id).stream()
-                        .map(x -> x.getId().getProductId()).toList())
+                .brands(brands)
+                .categoryIds(categoryIds)
+                .productIds(productIds)
                 .build();
     }
 

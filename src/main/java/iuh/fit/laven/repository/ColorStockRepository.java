@@ -95,6 +95,17 @@ public interface ColorStockRepository extends JpaRepository<ColorStock, ColorSto
     );
     boolean existsByImageUrl(String imageUrl);
 
+    /**
+     * TV2 - giỏ hàng: lấy tồn kho theo màu của nhiều biến thể kèm variant, product, category, color trong 1 câu
+     * (thay vòng lặp findById từng món, tránh N+1).
+     */
+    @Query("""
+        SELECT s FROM ColorStock s JOIN FETCH s.variant v JOIN FETCH v.product p
+        JOIN FETCH p.category JOIN FETCH s.color
+        WHERE v.variantId IN :variantIds
+        """)
+    List<ColorStock> findWithProductByVariantIds(@Param("variantIds") java.util.Collection<String> variantIds);
+
     @Query("""
         SELECT COUNT(s) FROM ColorStock s JOIN s.variant v JOIN v.product p
         WHERE s.stock <= :threshold AND p.status = true AND p.category.status = true

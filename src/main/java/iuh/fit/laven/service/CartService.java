@@ -23,6 +23,8 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -144,20 +146,16 @@ public class CartService {
     public CartResponse preview(List<CartItemRequest> items) {
         List<ScopedPromotion> promotions = promotionService.loadActiveProductPromotions();
         record PreviewEntry(String variantId, String colorId, int quantity, ColorStock stock) {}
+        List<CartItemRequest> valid = items == null ? List.of() : items.stream()
+                .filter(r -> r != null && r.getVariantId() != null && r.getColorId() != null)
+                .toList();
+        Map<String, ColorStock> stockByKey = loadStocks(valid.stream().map(r -> r.getVariantId().trim()).toList());
         List<PreviewEntry> entries = new ArrayList<>();
-        if (items != null) {
-            for (CartItemRequest r : items) {
-                if (r == null || r.getVariantId() == null || r.getColorId() == null) {
-                    continue;
-                }
-                String variantId = r.getVariantId().trim();
-                String colorId = normalizeColorId(r.getColorId());
-                int quantity = r.getQuantity() == null ? 0 : r.getQuantity();
-                ColorStock stock = colorStockRepository
-                        .findById(new ColorStockId(variantId, colorId))
-                        .orElse(null);
-                entries.add(new PreviewEntry(variantId, colorId, quantity, stock));
-            }
+        for (CartItemRequest r : valid) {
+            String variantId = r.getVariantId().trim();
+            String colorId = normalizeColorId(r.getColorId());
+            int quantity = r.getQuantity() == null ? 0 : r.getQuantity();
+            entries.add(new PreviewEntry(variantId, colorId, quantity, stockByKey.get(stockKey(variantId, colorId))));
         }
         Map<String, String> covers = loadFallbackCovers(entries.stream().map(PreviewEntry::stock).toList());
         List<CartItemResponse> responses = entries.stream()
@@ -181,9 +179,10 @@ public class CartService {
     private CartResponse buildCart(Cart cart) {
         List<ScopedPromotion> promotions = promotionService.loadActiveProductPromotions();
         List<CartItem> cartItems = cartItemRepository.findByCart_CartId(cart.getCartId());
+        Map<String, ColorStock> stockByKey = loadStocks(cartItems.stream().map(i -> i.getId().getVariantId()).toList());
         List<ColorStock> stocks = new ArrayList<>(cartItems.size());
         for (CartItem item : cartItems) {
-            stocks.add(colorStockRepository.findById(new ColorStockId(item.getId().getVariantId(), item.getId().getColorId())).orElse(null));
+            stocks.add(stockByKey.get(stockKey(item.getId().getVariantId(), item.getId().getColorId())));
         }
         Map<String, String> covers = loadFallbackCovers(stocks);
 
@@ -202,6 +201,25 @@ public class CartService {
             responses.add(response);
         }
         return toCartResponse(responses);
+    }
+
+    /**
+     * Lấy tồn kho của mọi món trong 1 câu (JOIN FETCH variant, product, category, color) thay vì findById từng món,
+     * tránh N+1. Khóa của map là "variantId|COLORID".
+     */
+    private Map<String, ColorStock> loadStocks(List<String> variantIds) {
+        if (variantIds.isEmpty()) {
+            return Map.of();
+        }
+        Map<String, ColorStock> result = new HashMap<>();
+        for (ColorStock s : colorStockRepository.findWithProductByVariantIds(new HashSet<>(variantIds))) {
+            result.put(stockKey(s.getVariant().getVariantId(), s.getColor().getColorId()), s);
+        }
+        return result;
+    }
+
+    private String stockKey(String variantId, String colorId) {
+        return variantId + "|" + normalizeColorId(colorId);
     }
 
     private Map<String, String> loadFallbackCovers(List<ColorStock> stocks) {

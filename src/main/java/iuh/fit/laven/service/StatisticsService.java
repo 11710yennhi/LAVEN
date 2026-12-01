@@ -208,13 +208,17 @@ public class StatisticsService {
                 .toList();
     }
 
-    /** Sắp hết hàng: stock ≤ 5, chỉ tính sản phẩm và danh mục đang kinh doanh. */
+    /** Sắp hết hàng: stock ≤ 5, chỉ tính sản phẩm và danh mục đang kinh doanh. JOIN FETCH để lấy trong 1 câu, tránh N+1. */
     private List<StatisticsResponse.LowStock> findLowStocks() {
         List<ColorStock> stocks = entityManager.createQuery("""
                 SELECT cs FROM ColorStock cs
+                JOIN FETCH cs.variant v
+                JOIN FETCH v.product p
+                JOIN FETCH p.category c
+                JOIN FETCH cs.color
                 WHERE cs.stock <= :threshold
-                  AND cs.variant.product.status = true
-                  AND cs.variant.product.category.status = true
+                  AND p.status = true
+                  AND c.status = true
                 ORDER BY cs.stock ASC
                 """, ColorStock.class)
                 .setParameter("threshold", LOW_STOCK_THRESHOLD)
