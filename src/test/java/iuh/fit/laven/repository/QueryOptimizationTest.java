@@ -38,12 +38,13 @@ class QueryOptimizationTest {
     @Configuration
     @EntityScan(basePackageClasses = Product.class)
     @EnableJpaRepositories(basePackageClasses = ProductRepository.class)
-    @Import(CatalogRepository.class)
+    @Import({iuh.fit.laven.service.CatalogService.class, iuh.fit.laven.service.ProductImageService.class})
     static class Config {}
 
     @Autowired EntityManager em;
     @Autowired JdbcTemplate jdbc;
-    @Autowired CatalogRepository catalog;
+    @Autowired iuh.fit.laven.service.CatalogService catalog;
+    @org.springframework.test.context.bean.override.mockito.MockitoBean iuh.fit.laven.service.ProductImageCloudinaryService cloudinary;
     @Autowired ProductRepository products;
     @Autowired ColorStockRepository stocks;
     @Autowired VariantRepository variants;
@@ -76,9 +77,9 @@ class QueryOptimizationTest {
         var first = catalog.search(filter(null, null, null, null, null, null, 0, 2));
         var second = catalog.search(filter(null, null, null, null, null, null, 1, 2));
         assertEquals(3, first.total());
-        assertEquals(List.of("PRO003", "PRO002"), first.items().stream().map(CatalogRepository.Item::productId).toList());
+        assertEquals(List.of("PRO003", "PRO002"), first.items().stream().map(iuh.fit.laven.service.CatalogService.Item::productId).toList());
         assertEquals(1, first.nextPage());
-        assertEquals(List.of("PRO001"), second.items().stream().map(CatalogRepository.Item::productId).toList());
+        assertEquals(List.of("PRO001"), second.items().stream().map(iuh.fit.laven.service.CatalogService.Item::productId).toList());
         assertNull(second.nextPage());
     }
 
@@ -97,7 +98,7 @@ class QueryOptimizationTest {
         em.persist(new PromotionProduct(fixed, other));
         em.flush();
         var result = catalog.search(filter(null, null, null, null, true, "price_asc", 0, 20));
-        assertEquals(List.of("PRO002", "PRO001"), result.items().stream().map(CatalogRepository.Item::productId).toList());
+        assertEquals(List.of("PRO002", "PRO001"), result.items().stream().map(iuh.fit.laven.service.CatalogService.Item::productId).toList());
         assertEquals(86_000, result.items().getFirst().finalPrice());
         assertEquals(142_000, result.items().getLast().finalPrice());
         assertEquals(172_000, result.items().getLast().minSalePrice());
@@ -327,6 +328,125 @@ class QueryOptimizationTest {
         assertEquals(full.revenue(), compact.revenue());
         assertEquals(full.lowStockCount(), compact.lowStockCount());
     }
+    @Test void catalogNativeQueriesBindMultipleValuesAndEscapeLiteralKeywords() {
+        product.setProductName("Vali 50%_! mới");
+        em.flush(); em.clear();
+        var selected = new CatalogFilter("50%_!", List.of("CAT001", "CAT999"),
+            List.of(" ALPHA ", "other"), List.of(" NHỰA "), List.of("S", "L"),
+            List.of("#FF0000", "#000000"), null, null, null, null,
+            100_000, 500_000, null, null, "newest", 0, 20, null);
+        var result = catalog.search(selected);
+        assertEquals(1, result.total());
+        assertEquals("PRO001", result.items().getFirst().productId());
+        assertEquals(172_000, result.items().getFirst().minSalePrice());
+        assertEquals(458_000, result.items().getFirst().maxSalePrice());
+        assertEquals(0, catalog.search(new CatalogFilter("missing%_!", null, null, null,
+            null, null, null, null, null, null, null, null, null, null, null, 0, 20, null)).total());
+    }
+
+    @Test void catalogSortsAndPagesNullPricesWithoutLoadingEntities() {
+        var cheap = product("PRO002", category, "Beta", true);
+        variant("VAR003", cheap, "S", 50_000);
+        product("PRO003", category, "Upcoming", true);
+        em.flush(); em.clear();
+        for (String sort : List.of("price_asc", "price_desc", "discount", "discount_percent", "newest")) {
+            var page = catalog.search(filter(null, null, null, null, null, sort, 0, 1));
+            assertEquals(3, page.total());
+            assertEquals(1, page.nextPage());
+            assertEquals(1, page.items().size());
+            assertEquals(switch (sort) {
+                case "price_asc", "discount_percent" -> "PRO002";
+                case "price_desc" -> "PRO001";
+                default -> "PRO003";
+            }, page.items().getFirst().productId());
+            var beyond = catalog.search(filter(null, null, null, null, null, sort, 5, 1));
+            assertEquals(3, beyond.total());
+            assertTrue(beyond.items().isEmpty());
+            assertNull(beyond.nextPage());
+        }
+        var upcoming = catalog.search(new CatalogFilter(null, null, null, null, null, null,
+            null, null, null, null, null, null, null, null, "newest", 0, 20, true));
+        assertEquals(List.of("PRO003", "PRO002"), upcoming.items().stream().map(iuh.fit.laven.service.CatalogService.Item::productId).toList());
+        assertNull(upcoming.items().getFirst().minSalePrice());
+        assertNull(upcoming.items().getFirst().maxSalePrice());
+        assertNull(upcoming.items().getFirst().finalPrice());
+        Statistics stats = em.getEntityManagerFactory().unwrap(SessionFactory.class).getStatistics();
+        stats.clear();
+        catalog.search(filter(null, null, null, null, null, "newest", 0, 20));
+        assertEquals(3, stats.getPrepareStatementCount());
+        assertEquals(0, stats.getEntityLoadCount());
+        for (int i = 4; i <= 8; i++) product("PRO00" + i, category, "More", true);
+        em.flush(); em.clear(); stats.clear();
+        catalog.search(filter(null, null, null, null, null, "newest", 0, 20));
+        assertEquals(3, stats.getPrepareStatementCount());
+        assertEquals(0, stats.getEntityLoadCount());
+        stats.clear();
+        catalog.search(filter(null, null, null, null, null, "price_asc", 0, 20));
+        assertEquals(2, stats.getPrepareStatementCount());
+        assertEquals(0, stats.getEntityLoadCount());
+    }
+
+    @Test void catalogPromotionPercentageFilterAndOptionsKeepTheirShapes() {
+        var today = LocalDate.now(java.time.ZoneId.of("Asia/Ho_Chi_Minh"));
+        var promo = new Promotion("PRM2026112800000099", "Giảm 50%", null, PromotionApplyType.PRODUCT,
+            null, DiscountType.PERCENT, 50, 0, 0, today.minusDays(1), today.plusDays(1), true, null, null);
+        em.persist(promo); em.persist(new PromotionProduct(promo, product));
+        em.flush(); em.clear();
+        for (String sort : List.of("newest", "price_asc", "price_desc", "discount", "discount_percent")) {
+            var matching = catalog.search(new CatalogFilter(null, null, null, null, null, null,
+                null, null, null, null, null, null, true, 50, sort, 0, 1, null));
+            assertEquals(1, matching.total());
+            assertEquals(86_000, matching.items().getFirst().finalPrice());
+            assertNull(matching.nextPage());
+        }
+        assertEquals(0, catalog.search(new CatalogFilter(null, null, null, null, null, null,
+            null, null, null, null, null, null, true, 51, "discount", 0, 20, null)).total());
+        var options = catalog.filterOptions();
+        assertEquals(java.util.Set.of("brands", "materials", "warranties", "waterResistances", "wheels",
+            "zippers", "sizes", "brandCategories", "colors", "maxCatalogPrice"), options.keySet());
+        assertEquals(List.of(java.util.Map.of("brand", "Alpha", "categories", java.util.Set.of("Vali"))), options.get("brandCategories"));
+        assertEquals(List.of(java.util.Map.of("colorId", "#000000", "name", "Màu #000000"),
+            java.util.Map.of("colorId", "#FF0000", "name", "Màu #FF0000")), options.get("colors"));
+        assertTrue(((List<?>) options.get("warranties")).isEmpty());
+        assertEquals(458_000L, options.get("maxCatalogPrice"));
+    }
+
+    @Test void publicCatalogPageLoadsRelationsInBatchesWithoutNPlusOne() {
+        Statistics stats = em.getEntityManagerFactory().unwrap(SessionFactory.class).getStatistics();
+        for (int count : List.of(2, 7)) {
+            for (int i = (count == 2 ? 2 : 3); i <= count; i++) {
+                var c = new Category("CAT0" + String.format("%02d", i), "Loại " + i, "", 0, true);
+                em.persist(c);
+                var p = product("PRO00" + i, c, "LAVEN", true);
+                stock(variant("VAR00" + (i + 1), p, "S", 100_000), "#FF0000");
+            }
+            em.flush(); em.clear(); stats.clear();
+            var result = catalog.publicPage(filter(null, null, null, null, null, "newest", 0, 20));
+            assertEquals(count, result.total());
+            assertEquals(count, result.products().size());
+            assertEquals(6, stats.getPrepareStatementCount());
+            var firstId = result.products().getFirst().getProductId();
+            assertEquals("PRO00" + count, firstId);
+            // Force JSON serialization too, so lazy reads outside page assembly are counted.
+            assertDoesNotThrow(() -> new com.fasterxml.jackson.databind.ObjectMapper().writeValueAsString(result));
+            assertEquals(6, stats.getPrepareStatementCount());
+        }
+    }
+
+    @Test void allCatalogListFiltersAndEmptyListsHaveTheSameMeaningAsBefore() {
+        product.setWarranty("12 tháng"); product.setWaterResistance("IPX4");
+        product.setWheel("4 bánh"); product.setZipper("YKK");
+        em.flush(); em.clear();
+        var all = new CatalogFilter(null, List.of("CAT001"), List.of(" ALPHA "), List.of(" NHỰA "),
+            List.of(" S ", "L"), List.of("#FF0000", "#000000"), List.of("12 THÁNG"), List.of("ipx4"), List.of("4 BÁNH"), List.of(" ykk "),
+            100_000, 500_000, false, 0, "newest", 0, 20, false);
+        assertEquals(1, catalog.search(all).total());
+        assertEquals(1, catalog.search(new CatalogFilter(null, List.of(), List.of(), List.of(), List.of(), List.of(),
+            List.of(), List.of(), List.of(), List.of(), null, null, null, null, null, 0, 20, null)).total());
+        assertEquals(0, catalog.search(new CatalogFilter(null, List.of(""), null, null, null, null,
+            null, null, null, null, null, null, null, null, null, 0, 20, null)).total());
+    }
+
     private CatalogFilter filter(List<String> sizes, List<String> colors, Integer min, Integer max,
                                  Boolean onSale, String sort, int page, int pageSize) {
         return new CatalogFilter(null, null, null, null, sizes, colors, null, null, null, null,

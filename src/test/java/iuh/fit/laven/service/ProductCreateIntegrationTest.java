@@ -65,7 +65,7 @@ class ProductCreateIntegrationTest {
         var imageService = new ProductImageService(images, products,
             mock(ProductImageCloudinaryService.class), event -> {});
         var controller = new ProductController(service, imageService, mock(UserEventService.class),
-            mock(PromotionService.class), stocks, mock(CatalogRepository.class));
+            mock(PromotionService.class), stocks, mock(CatalogService.class));
         mvc = MockMvcBuilders.standaloneSetup(controller)
             .setControllerAdvice(new GlobalExceptionHandler()).build();
     }

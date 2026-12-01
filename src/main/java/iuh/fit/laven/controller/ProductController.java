@@ -30,7 +30,7 @@ public class ProductController {
 
     public ProductController(ProductService productService, ProductImageService productImageService, UserEventService events,
                              iuh.fit.laven.service.PromotionService promotions, iuh.fit.laven.repository.ColorStockRepository stocks,
-                             iuh.fit.laven.repository.CatalogRepository catalog) {
+                             iuh.fit.laven.service.CatalogService catalog) {
         this.catalog = catalog;
         this.promotions = promotions;
         this.stocks = stocks;
@@ -39,38 +39,16 @@ public class ProductController {
         this.productImageService = productImageService;
     }
 
-    private final iuh.fit.laven.repository.CatalogRepository catalog;
+    private final iuh.fit.laven.service.CatalogService catalog;
 
-    public record PublicProductPage(List<ProductResponse> products, long total, Integer nextPage) {}
-
-    @org.springframework.transaction.annotation.Transactional(readOnly = true)
     @GetMapping("/public/products/page")
-    public PublicProductPage publicPage(@ModelAttribute iuh.fit.laven.dto.request.CatalogFilter filter) {
-        var page = catalog.search(filter);
-        var ids = page.items().stream().map(iuh.fit.laven.repository.CatalogRepository.Item::productId).toList();
-        var products = productService.findActiveByIds(ids).stream().collect(java.util.stream.Collectors.toMap(Product::getProductId, p -> p));
-        var covers = productImageService.findCoverUrls(ids);
-        var colors = ids.isEmpty() ? Map.<String, List<ProductResponse.ColorOption>>of()
-            : stocks.findProductColors(ids).stream().collect(java.util.stream.Collectors.groupingBy(row -> row.getProductId(),
-                java.util.stream.Collectors.mapping(row -> new ProductResponse.ColorOption(row.getColorId(), row.getName()), java.util.stream.Collectors.toList())));
-        return new PublicProductPage(page.items().stream().filter(row -> products.containsKey(row.productId())).map(row ->
-            new ProductResponse(products.get(row.productId()), new iuh.fit.laven.dto.response.SalePriceRange(row.minSalePrice(), row.maxSalePrice()),
-                covers.get(row.productId()), row.finalPrice(), colors.getOrDefault(row.productId(), List.of()))).toList(), page.total(), page.nextPage());
+    public iuh.fit.laven.service.CatalogService.PublicProductPage publicPage(@ModelAttribute iuh.fit.laven.dto.request.CatalogFilter filter) {
+        return catalog.publicPage(filter);
     }
-
-    private volatile Map<String, Object> cachedFilterOptions;
-    private volatile long filterOptionsCachedAtMs;
 
     @GetMapping("/public/filter-options")
     public Map<String, Object> filterOptions() {
-        long now = System.currentTimeMillis();
-        if (cachedFilterOptions != null && now - filterOptionsCachedAtMs < 120_000L) {
-            return cachedFilterOptions;
-        }
-        Map<String, Object> fresh = catalog.filterOptions();
-        cachedFilterOptions = fresh;
-        filterOptionsCachedAtMs = now;
-        return fresh;
+        return catalog.cachedFilterOptions();
     }
 
     @GetMapping("/public/products")
@@ -206,7 +184,7 @@ public class ProductController {
     @PostMapping("/staff/products")
     public StaffProductResponse createProduct(@Valid @RequestBody Product product) {
         StaffProductResponse created = toStaffResponse(productService.create(product));
-        cachedFilterOptions = null;
+        catalog.invalidateFilterOptions();
         return created;
     }
 
@@ -216,14 +194,14 @@ public class ProductController {
         @Valid @RequestBody Product product
     ) {
         StaffProductResponse updated = toStaffResponse(productService.update(productId, product));
-        cachedFilterOptions = null;
+        catalog.invalidateFilterOptions();
         return updated;
     }
 
     @PostMapping("/staff/products/{productId}/changes")
     public StaffProductResponse patchProduct(@PathVariable String productId, @RequestBody Map<String, JsonNode> changes) {
         StaffProductResponse updated = toStaffResponse(productService.patch(productId, changes));
-        cachedFilterOptions = null;
+        catalog.invalidateFilterOptions();
         return updated;
     }
 
@@ -233,7 +211,7 @@ public class ProductController {
         @RequestParam(required = false) String reason
     ) {
         StaffProductResponse deactivated = toStaffResponse(productService.deactivate(productId, reason));
-        cachedFilterOptions = null;
+        catalog.invalidateFilterOptions();
         return deactivated;
     }
 
