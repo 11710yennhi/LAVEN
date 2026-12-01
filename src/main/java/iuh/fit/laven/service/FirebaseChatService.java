@@ -65,7 +65,7 @@ public class FirebaseChatService {
         }
         return userRepository.findAllById(ids).stream()
                 .filter(customer -> customer.getRole() == UserRole.CUSTOMER)
-                .map(customer -> new ChatSessionResponse.Customer(customer.getUserId(), customer.getFullName()))
+                .map(customer -> new ChatSessionResponse.Customer(customer.getUserId(), customer.getFullName(), customer.getEmail(), customer.getPhone()))
                 .toList();
     }
 

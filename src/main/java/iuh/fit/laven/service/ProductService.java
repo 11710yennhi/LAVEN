@@ -138,7 +138,7 @@ public class ProductService {
         Map<String, SalePriceRange> priceRanges = findSalePriceRanges(products);
         return products.stream().collect(Collectors.toMap(Product::getProductId, product -> {
             String productId = product.getProductId();
-            return new StaffVariantSummary(priceRanges.get(productId), product.isStatus() && !productsWithColors.contains(productId));
+            return new StaffVariantSummary(priceRanges.get(productId), product.isStatus() && product.getCategory().isStatus() && !productsWithColors.contains(productId));
         }, (a, b) -> a));
     }
 

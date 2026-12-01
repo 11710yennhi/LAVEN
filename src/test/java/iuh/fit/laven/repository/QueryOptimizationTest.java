@@ -447,6 +447,52 @@ class QueryOptimizationTest {
             null, null, null, null, null, null, null, null, null, 0, 20, null)).total());
     }
 
+
+    @Test void staffStatusUsesCategoryWithoutOverwritingIndividualStatus() {
+        var stopped = product("PRO002", category, "Alpha", false);
+        stopped.setStopSellingReason("Hang loi");
+        var inactive = new Category("CAT002", "Inactive", "", 0, false);
+        em.persist(inactive);
+        product("PRO003", inactive, "Beta", true);
+        product("PRO004", inactive, "Beta", false);
+        for (int i = 5; i <= 16; i++) product("PRO" + String.format("%03d", i), inactive, "Beta", true);
+        em.flush();
+        assertEquals(1, products.searchStaffPage(null, null, true, null, null, false, 5, PageRequest.of(0, 10)).getTotalElements());
+        var first = products.searchStaffPage(null, null, false, null, null, false, 5, PageRequest.of(0, 10));
+        var second = products.searchStaffPage(null, null, false, null, null, false, 5, PageRequest.of(1, 10));
+        assertEquals(15, first.getTotalElements());
+        assertEquals(10, first.getNumberOfElements());
+        assertEquals(5, second.getNumberOfElements());
+        assertEquals(15, products.search(null, null, null, null, null, null, null, null, null, false, true).size());
+        category.setStatus(false);
+        em.flush();
+        assertEquals(0, products.searchStaffPage(null, "CAT001", true, null, null, false, 5, PageRequest.of(0, 10)).getTotalElements());
+        assertEquals(2, products.searchStaffPage(null, "CAT001", false, null, null, false, 5, PageRequest.of(0, 10)).getTotalElements());
+        assertTrue(product.isStatus());
+        assertFalse(stopped.isStatus());
+        category.setStatus(true);
+        em.flush();
+        assertEquals(1, products.searchStaffPage(null, "CAT001", true, null, null, false, 5, PageRequest.of(0, 10)).getTotalElements());
+        assertFalse(stopped.isStatus());
+        assertEquals("Hang loi", stopped.getStopSellingReason());
+        var response = new iuh.fit.laven.dto.response.StaffProductResponse(product, new iuh.fit.laven.dto.response.SalePriceRange(null, null));
+        assertTrue(response.isStatus());
+        assertTrue(response.isCategoryStatus());
+    }
+
+    @Test void inactiveCategoryDoesNotHaveComingSoonProducts() {
+        var upcoming = product("PRO002", category, "Alpha", true);
+        em.flush();
+        assertEquals(1, products.searchStaffPage(null, "CAT001", true, null, true, false, 5, PageRequest.of(0, 10)).getTotalElements());
+        category.setStatus(false);
+        em.flush();
+        assertEquals(0, products.searchStaffPage(null, "CAT001", null, null, true, false, 5, PageRequest.of(0, 10)).getTotalElements());
+        assertEquals(2, products.searchStaffPage(null, "CAT001", false, null, false, false, 5, PageRequest.of(0, 10)).getTotalElements());
+        var response = new iuh.fit.laven.dto.response.StaffProductResponse(upcoming, new iuh.fit.laven.dto.response.SalePriceRange(null, null));
+        assertTrue(response.isStatus());
+        assertFalse(response.isCategoryStatus());
+    }
+
     private CatalogFilter filter(List<String> sizes, List<String> colors, Integer min, Integer max,
                                  Boolean onSale, String sort, int page, int pageSize) {
         return new CatalogFilter(null, null, null, null, sizes, colors, null, null, null, null,

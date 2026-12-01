@@ -8,6 +8,7 @@ import lombok.Getter;
 public class StaffProductResponse extends ProductResponse {
     private final Integer packagingCost;
     private final boolean status;
+    private final boolean categoryStatus;
     private final boolean comingSoon;
     private final String stopSellingReason;
     private final String coverImageId;
@@ -25,6 +26,7 @@ public class StaffProductResponse extends ProductResponse {
         this.comingSoon = comingSoon;
         this.packagingCost = product.getCategory().getPackagingCost();
         this.status = product.isStatus();
+        this.categoryStatus = product.getCategory().isStatus();
         this.stopSellingReason = product.getStopSellingReason();
         this.coverImageId = product.getCoverImageId();
     }

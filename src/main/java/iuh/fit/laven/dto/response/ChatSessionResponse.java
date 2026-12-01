@@ -32,5 +32,7 @@ public class ChatSessionResponse {
     public static class Customer {
         private String userId;
         private String fullName;
+        private String email;
+        private String phone;
     }
 }

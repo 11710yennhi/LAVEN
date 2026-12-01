@@ -54,7 +54,9 @@ public interface ProductRepository extends JpaRepository<Product, String> {
                 AND (:minOriginalPrice IS NULL OR v.originalPrice >= :minOriginalPrice)
                 AND (:maxOriginalPrice IS NULL OR v.originalPrice <= :maxOriginalPrice)
           ))
-          AND (:status IS NULL OR p.status = :status)
+          AND (:status IS NULL
+               OR (:status = true AND p.status = true AND p.category.status = true)
+               OR (:status = false AND (p.status = false OR p.category.status = false)))
         ORDER BY p.productId DESC
         """)
     List<Product> search(
@@ -90,13 +92,15 @@ public interface ProductRepository extends JpaRepository<Product, String> {
         WHERE (:keyword IS NULL OR LOWER(CONCAT(p.brand, ' ', p.productName)) LIKE :keyword ESCAPE '!'
                OR LOWER(p.productId) LIKE :keyword ESCAPE '!')
           AND (:categoryId IS NULL OR p.category.categoryId = :categoryId)
-          AND (:status IS NULL OR p.status = :status)
+          AND (:status IS NULL
+               OR (:status = true AND p.status = true AND p.category.status = true)
+               OR (:status = false AND (p.status = false OR p.category.status = false)))
           AND (:prefix IS NULL OR p.productId LIKE :prefix ESCAPE '!')
           AND (:comingSoon IS NULL
-               OR (:comingSoon = true AND p.status = true AND NOT EXISTS (
+               OR (:comingSoon = true AND p.status = true AND p.category.status = true AND NOT EXISTS (
                    SELECT 1 FROM ColorStock s WHERE s.variant.product = p
                ))
-               OR (:comingSoon = false AND (p.status = false OR EXISTS (
+               OR (:comingSoon = false AND (p.status = false OR p.category.status = false OR EXISTS (
                    SELECT 1 FROM ColorStock s WHERE s.variant.product = p
                ))))
           AND (:lowStock = false OR (p.status = true AND p.category.status = true AND EXISTS (
