@@ -46,6 +46,7 @@ public class OrderService {
     private final UserService userService;
     private final PromotionService promotionService;
     private final CancellationRepository cancellationRepository;
+    private final org.springframework.context.ApplicationEventPublisher notifications;
 
     private static final List<OrderStatus> ACTIVE_ORDER_STATUSES = List.of(
             OrderStatus.PENDING, OrderStatus.CONFIRMED, OrderStatus.SHIPPING, OrderStatus.DELIVERED);
@@ -745,6 +746,11 @@ public class OrderService {
         order.setOrderStatus(OrderStatus.CANCELLED);
         if (order.getPaymentStatus() == PaymentStatus.PAID) {
             order.setPaymentStatus(PaymentStatus.REFUND_PENDING);
+        }
+        if (order.getPaymentMethod() == PaymentMethod.BANK_TRANSFER
+                && order.getPaymentStatus() == PaymentStatus.REFUND_PENDING) {
+            notifications.publishEvent(new RefundChatNotification(order.getCustomer().getUserId(),
+                    order.getOrderId(), true, cancellation.getCancelledAt()));
         }
         order.setCancellation(cancellation);
         orderRepository.saveAndFlush(order);

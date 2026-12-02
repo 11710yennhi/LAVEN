@@ -65,6 +65,7 @@ public class ReturnService {
     private final UserRepository userRepository;
 
     private final CloudinaryUploadService cloudinaryUploadService;
+    private final org.springframework.context.ApplicationEventPublisher notifications;
 
     private static final long MAX_IMAGE_SIZE = 5L * 1024 * 1024;
     private static final long MAX_VIDEO_SIZE = 100L * 1024 * 1024;
@@ -110,7 +111,7 @@ public class ReturnService {
         }
         ReturnReason reason = request.getReturnReason();
 
-        validateRefundBankInformation(order, request);
+        // Sau khi duyệt, khách gửi tài khoản nhận hoàn tiền qua tin nhắn chat.
         validateReturnInformation(request);
         validateFiles(request.getVideos(), request.getImages());
 
@@ -239,6 +240,10 @@ public class ReturnService {
 
         record.setStatus(ReturnStatus.APPROVED);
         record.setApprovedAt(now);
+        if (order.getPaymentStatus() == PaymentStatus.PAID) {
+            notifications.publishEvent(new RefundChatNotification(order.getCustomer().getUserId(),
+                    order.getOrderId(), false, now));
+        }
 
         switch (record.getReturnReason()) {
             case MANUFACTURER_DEFECT -> {
@@ -632,18 +637,6 @@ public class ReturnService {
                 .items(items)
                 .evidenceUrls(evidenceUrls)
                 .build();
-    }
-
-    private void validateRefundBankInformation(Order order, ReturnRequest request) {
-        if (order.getPaymentMethod() == PaymentMethod.COD
-                && (isBlank(request.getRefundBankName())
-                    || isBlank(request.getRefundAccountNumber())
-                    || isBlank(request.getRefundAccountName()))) {
-            throw new AppException(
-                    HttpStatus.BAD_REQUEST,
-                    "Thông tin tài khoản nhận hoàn tiền không được rỗng"
-            );
-        }
     }
 
     private void validateReturnInformation(ReturnRequest request) {

@@ -27,7 +27,7 @@ class BankPaymentUseCaseTest {
     private final BankTransactionRepository transactions = mock(BankTransactionRepository.class);
     private final BankPaymentService payment = new BankPaymentService(orders, transactions);
     private final OrderService checkout = new OrderService(orders, null, null, null, null,
-            null, null, null, null, null, null, null, null);
+            null, null, null, null, null, null, null, null, null);
     private Order order;
 
     @BeforeEach

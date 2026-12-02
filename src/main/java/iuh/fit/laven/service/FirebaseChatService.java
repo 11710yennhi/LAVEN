@@ -88,6 +88,14 @@ public class FirebaseChatService {
         }
     }
 
+    public void sendRefundNotification(String customerId, String messageId, Map<String, Object> message) throws Exception {
+        requireConfig();
+        getFirebaseAuth();
+        com.google.firebase.database.FirebaseDatabase.getInstance(FirebaseApp.getInstance("laven-chat"))
+                .getReference("chats").child(customerId).child("messages").child(messageId)
+                .setValueAsync(message).get(10, java.util.concurrent.TimeUnit.SECONDS);
+    }
+
     private void requireConfig() {
         if (serviceAccountPath.isBlank() || projectId.isBlank() || webApiKey.isBlank()
                 || authDomain.isBlank() || databaseUrl.isBlank() || appId.isBlank()) {
