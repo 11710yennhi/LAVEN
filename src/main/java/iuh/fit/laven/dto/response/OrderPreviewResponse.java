@@ -17,6 +17,9 @@ public class OrderPreviewResponse {
     private PaymentMethod paymentMethod;
     private Promotion orderPromotion;
     private Promotion shippingPromotion;
+    /** Mã giảm nhiều nhất khách đang dùng được. Chỉ để hiển thị, không tự áp vào tiền. */
+    private Promotion suggestedOrderPromotion;
+    private Promotion suggestedShippingPromotion;
     private Integer productTotal;
     private Integer shippingFee;
     private Integer orderDiscount;

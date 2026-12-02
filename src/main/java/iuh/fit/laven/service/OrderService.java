@@ -333,12 +333,25 @@ public class OrderService {
         int discountAmount = orderDiscount + shippingDiscount;
         int totalAmount = productTotal + shippingFee - discountAmount;
 
+        // Gợi ý mã giảm nhiều nhất: chỉ hiển thị, không tự áp vào tiền.
+        // Khi đặt đơn vẫn kiểm tra mã khách gửi lên như bình thường.
+        OrderPreviewResponse.Promotion suggestedOrderPromotion = promotionService
+                .suggestBestCode(customerId, PromotionApplyType.ORDER, productTotal, shippingFee)
+                .map(a -> toPromotionResponse(a.promotion(), a.discount()))
+                .orElse(null);
+        OrderPreviewResponse.Promotion suggestedShippingPromotion = promotionService
+                .suggestBestCode(customerId, PromotionApplyType.SHIPPING, productTotal, shippingFee)
+                .map(a -> toPromotionResponse(a.promotion(), a.discount()))
+                .orElse(null);
+
         return OrderPreviewResponse.builder()
                 .items(previewItems)
                 .receiverCity(request.getReceiverCity())
                 .paymentMethod(request.getPaymentMethod())
                 .orderPromotion(toPromotionResponse(orderPromotion, orderDiscount))
                 .shippingPromotion(toPromotionResponse(shippingPromotion, shippingDiscount))
+                .suggestedOrderPromotion(suggestedOrderPromotion)
+                .suggestedShippingPromotion(suggestedShippingPromotion)
                 .productTotal(productTotal)
                 .shippingFee(shippingFee)
                 .orderDiscount(orderDiscount)
