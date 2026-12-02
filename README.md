@@ -129,7 +129,7 @@ Unit test kiểm tra các ràng buộc dữ liệu, validation và logic ở Mod
 ### 5.2. Unit test tầng Service & Nghiệp vụ khác
 - **Test thanh toán ngân hàng (VietQR, SePay Webhook, Đối soát thủ công):**
   ```powershell
-  .\mvnw.cmd test "-Dtest=BankPaymentServiceTest,BankPaymentUseCaseTest,BankPaymentWebhookTest,ManualBankPaymentTest,PaymentQrResponseCompatibilityTest"
+  .\mvnw.cmd test "-Dtest=BankPaymentServiceTest,BankPaymentUseCaseTest,BankPaymentWebhookTest,ManualBankPaymentTest"
   ```
 - **Test nghiệp vụ sản phẩm, danh mục, import Excel/CSV, bảo mật token:**
   ```powershell
@@ -194,7 +194,7 @@ SEPAY_API_KEY=your_sepay_webhook_api_key
 | Bước | Endpoint | Mô tả |
 | :---: | :--- | :--- |
 | **1** | `POST /api/customer/orders` | Tạo đơn `BANK_TRANSFER` (`orderStatus = PENDING`, `paymentStatus = PENDING/WAITING`, mã đơn `ORD` + 16 số). |
-| **2** | `GET /api/customer/orders/{id}/payment-qr` | Lấy `qrCodeUrl`/`qrUrl`, `amount`, `transferContent` (`orderId`) cho khách quét. |
+| **2** | `GET /api/customer/orders/{id}/payment-qr` | Lấy `qrCodeUrl`, `bankId`, `bankAccount`, `amount`, `transferContent` (`orderId`) cho khách quét. |
 | **3** | `POST /api/payments/webhook` | SePay gọi về: kiểm tra `Apikey`, `transferType=in`, `accountNumber`, `orderId`, `transferAmount == totalAmount`, chống trùng `transactionId` → lưu `bank_transactions`, đổi `paymentStatus = PAID`, giữ `orderStatus = PENDING`. |
 | **4** | `POST /api/staff/orders/{id}/payment/manual` | Đối soát thủ công (`STAFF`/`ADMIN`) khi webhook lỗi: lưu `MANUAL:<bankReference>`, `gateway = MANUAL_VERIFIED`, chuyển `paymentStatus = PAID`. |
 

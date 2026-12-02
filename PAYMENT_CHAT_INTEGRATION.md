@@ -10,11 +10,9 @@ Khi chạy localhost, dùng ngrok để SePay gọi được URL này.
 
 Sau khi tạo đơn `BANK_TRANSFER`, `OrderService` trả link VietQR có số tiền
 `totalAmount` và nội dung `orderId`. `GET /api/customer/orders/{id}/payment-qr`
-trả các field gốc của nhóm Hà: `bankName`, `bankAccount`, `accountName`,
-`amount`, `transferContent`, `qrCodeUrl`, `paymentStatus`.
-`PaymentQrResponseCompatibility` bổ sung `bankId`, `accountNo`, `content`,
-`qrUrl` vào cùng JSON để trang thanh toán React đọc được, không đổi field gốc
-hay đường dẫn API của Hà.
+trả `PaymentQrResponse`: `orderId`, `bankId`, `bankName`, `bankAccount`,
+`accountName`, `amount`, `transferContent`, `qrCodeUrl`, `paymentStatus`.
+Trang thanh toán React đọc đúng các tên field này.
 SePay gửi webhook; `BankPaymentService` kiểm tra API key, tài khoản, mã đơn,
 số tiền và ID giao dịch. Một transaction MariaDB lưu `bank_transactions`,
 chuyển `paymentStatus=PAID`, ghi `paidAt` và giữ `orderStatus=PENDING`.
