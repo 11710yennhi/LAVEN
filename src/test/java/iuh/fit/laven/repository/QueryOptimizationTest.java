@@ -497,7 +497,7 @@ class QueryOptimizationTest {
     @Autowired UserEventRepository userEventRepository;
 
     @Test void userEventsPersistAndPurchaseRetriesDoNotDuplicate() {
-        seedOrders(1);
+        seedOrders(2);
         String userId = "USR2026112800000001";
         userEvents.record(userId, "PRO001", UserEvent.Type.VIEW);
         userEvents.record(userId, "PRO001", UserEvent.Type.ADD_TO_CART);
@@ -509,11 +509,63 @@ class QueryOptimizationTest {
         var row = userEvents.featured(null).getFirst();
         assertEquals(1, row.viewCount());
         assertEquals(1, row.addToCartCount());
-        assertEquals(2, row.purchaseCount());
-        assertEquals(13, row.score());
-        assertEquals(3, row.soldCount());
+        assertEquals(6, row.purchaseCount());
+        assertEquals(33, row.score());
+        assertEquals(6, row.soldCount());
     }
 
+    @Test void purchasesCountAllSizesAndColorsWithoutMultiplyingOtherEvents() {
+        seedOrders(1);
+        String userId = "USR2026112800000001";
+        String orderId = "ORD0000000000000000";
+        // Existing line: three red, size S. Add two black, size L of the same product.
+        jdbc.update("INSERT INTO order_details(orderId,variantId,colorId,quantity,unitPrice,subtotal) VALUES (?,?,?,?,?,?)",
+            orderId, "VAR002", "#000000", 2, 300000, 600000);
+        var other = product("PRO002", category, "Beta", true);
+        stock(variant("VAR003", other, "S", 100000), "#FF0000");
+        em.flush();
+        jdbc.update("INSERT INTO order_details(orderId,variantId,colorId,quantity,unitPrice,subtotal) VALUES (?,?,?,?,?,?)",
+            orderId, "VAR003", "#FF0000", 4, 100000, 400000);
+        userEvents.record(userId, "PRO001", UserEvent.Type.VIEW);
+        userEvents.record(userId, "PRO001", UserEvent.Type.ADD_TO_CART);
+        userEvents.recordPurchase(userId, "PRO001", orderId);
+        userEvents.recordPurchase(userId, "PRO001", orderId);
+        userEvents.recordPurchase(userId, "PRO002", orderId);
+        var rows = userEvents.featured(null);
+        assertEquals("PRO001", rows.getFirst().productId());
+        var first = rows.getFirst();
+        assertEquals(5, first.purchaseCount());
+        assertEquals(28, first.score());
+        assertEquals(1, first.viewCount());
+        assertEquals(1, first.addToCartCount());
+        assertEquals(5, first.soldCount());
+        var second = rows.get(1);
+        assertEquals("PRO002", second.productId());
+        assertEquals(4, second.purchaseCount());
+        assertEquals(20, second.score());
+        assertEquals(0, second.viewCount());
+        assertEquals(0, second.addToCartCount());
+        assertEquals(4, second.soldCount());
+        assertEquals(4, userEventRepository.count());
+    }
+
+    @Test void purchaseQuantitiesUseEventTimeAndIncludeWindowBoundaries() {
+        seedOrders(2);
+        var end = java.time.LocalDateTime.of(2026, 12, 2, 12, 0);
+        var start = end.minusDays(7);
+        userEventRepository.insertPurchaseIfAbsent("USR2026112800000001", "PRO001", "ORD0000000000000000", start);
+        userEventRepository.insertPurchaseIfAbsent("USR2026112800000001", "PRO001", "ORD0000000000000001", end);
+        var row = userEventRepository.findFeatured(start, end, null).getFirst();
+        assertEquals(6, row.getPurchaseCount());
+        assertEquals(30, row.getScore());
+        // Move one event outside the window. Its completed order still contributes to soldCount.
+        jdbc.update("UPDATE user_events SET createdAt = ? WHERE purchaseOrderId = ?",
+            start.minusSeconds(1), "ORD0000000000000000");
+        row = userEventRepository.findFeatured(start, end, null).getFirst();
+        assertEquals(3, row.getPurchaseCount());
+        assertEquals(15, row.getScore());
+        assertEquals(6, row.getSoldCount());
+    }
     @Test void featuredKeepsSevenDayWindowAndCategoryFilter() {
         seedOrders(1);
         var now = java.time.LocalDateTime.now();

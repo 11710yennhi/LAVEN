@@ -48,11 +48,18 @@ public interface UserEventRepository extends JpaRepository<UserEvent, Long> {
                 WHERE s.stock > 0 GROUP BY v.productId
             ) inventory ON inventory.productId = p.productId
             LEFT JOIN (
-                SELECT productId,
-                       COUNT(CASE WHEN eventType = 'VIEW' THEN 1 END) AS viewCount,
-                       COUNT(CASE WHEN eventType = 'ADD_TO_CART' THEN 1 END) AS addToCartCount,
-                       COUNT(DISTINCT CASE WHEN eventType = 'PURCHASE' THEN purchaseOrderId END) AS purchaseCount
-                FROM user_events WHERE createdAt BETWEEN :start AND :end GROUP BY productId
+                SELECT e.productId,
+                       COUNT(CASE WHEN e.eventType = 'VIEW' THEN 1 END) AS viewCount,
+                       COUNT(CASE WHEN e.eventType = 'ADD_TO_CART' THEN 1 END) AS addToCartCount,
+                       SUM(CASE WHEN e.eventType = 'PURCHASE' THEN COALESCE(purchased.quantity, 0) ELSE 0 END) AS purchaseCount
+                FROM user_events e
+                LEFT JOIN (
+                    SELECT d.orderId, v.productId, SUM(d.quantity) AS quantity
+                    FROM order_details d JOIN variants v ON v.variantId = d.variantId
+                    GROUP BY d.orderId, v.productId
+                ) purchased ON e.eventType = 'PURCHASE'
+                           AND purchased.orderId = e.purchaseOrderId AND purchased.productId = e.productId
+                WHERE e.createdAt BETWEEN :start AND :end GROUP BY e.productId
             ) activity ON activity.productId = p.productId
             WHERE p.status = TRUE AND c.status = TRUE AND (:categoryId IS NULL OR p.categoryId = :categoryId)
             ORDER BY score DESC, p.productName ASC, p.productId ASC
