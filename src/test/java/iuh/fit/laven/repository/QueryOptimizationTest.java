@@ -38,7 +38,7 @@ class QueryOptimizationTest {
     @Configuration
     @EntityScan(basePackageClasses = Product.class)
     @EnableJpaRepositories(basePackageClasses = ProductRepository.class)
-    @Import({iuh.fit.laven.service.CatalogService.class, iuh.fit.laven.service.ProductImageService.class})
+    @Import({iuh.fit.laven.service.UserEventService.class, iuh.fit.laven.service.CatalogService.class, iuh.fit.laven.service.ProductImageService.class})
     static class Config {}
 
     @Autowired EntityManager em;
@@ -493,6 +493,73 @@ class QueryOptimizationTest {
         assertFalse(response.isCategoryStatus());
     }
 
+    @Autowired iuh.fit.laven.service.UserEventService userEvents;
+    @Autowired UserEventRepository userEventRepository;
+
+    @Test void userEventsPersistAndPurchaseRetriesDoNotDuplicate() {
+        seedOrders(1);
+        String userId = "USR2026112800000001";
+        userEvents.record(userId, "PRO001", UserEvent.Type.VIEW);
+        userEvents.record(userId, "PRO001", UserEvent.Type.ADD_TO_CART);
+        userEvents.recordPurchase(userId, "PRO001", "ORD0000000000000000");
+        userEvents.recordPurchase(userId, "PRO001", "ORD0000000000000000");
+        userEvents.recordPurchase(userId, "PRO001", "ORD0000000000000001");
+        em.flush();
+        assertEquals(4, userEventRepository.count());
+        var row = userEvents.featured(null).getFirst();
+        assertEquals(1, row.viewCount());
+        assertEquals(1, row.addToCartCount());
+        assertEquals(2, row.purchaseCount());
+        assertEquals(13, row.score());
+        assertEquals(3, row.soldCount());
+    }
+
+    @Test void featuredKeepsSevenDayWindowAndCategoryFilter() {
+        seedOrders(1);
+        var now = java.time.LocalDateTime.now();
+        userEventRepository.save(new UserEvent(em.getReference(User.class, "USR2026112800000001"),
+            product, UserEvent.Type.VIEW, now.minusDays(8)));
+        userEventRepository.save(new UserEvent(em.getReference(User.class, "USR2026112800000001"),
+            product, UserEvent.Type.ADD_TO_CART, now.minusHours(1)));
+        em.flush();
+        var row = userEvents.featured("CAT001").getFirst();
+        assertEquals(0, row.viewCount());
+        assertEquals(1, row.addToCartCount());
+        assertEquals(2, row.score());
+        assertEquals(3, row.soldCount());
+        assertEquals("L", row.size());
+        assertTrue(userEvents.featured("missing").isEmpty());
+    }
+
+    @Test void featuredExcludesUnavailableProductsAndLimitsToFive() {
+        for (int i = 2; i <= 7; i++) {
+            var p = product("PRO00" + i, category, "Alpha", true);
+            stock(variant("VAR00" + (i + 1), p, "S", 100_000), "#FF0000");
+        }
+        product("PRO008", category, "Alpha", true); // No stock.
+        var inactive = product("PRO009", category, "Alpha", false);
+        stock(variant("VAR009", inactive, "S", 100_000), "#FF0000");
+        em.flush();
+        var rows = userEvents.featured(null);
+        assertEquals(5, rows.size());
+        assertEquals(List.of("PRO001", "PRO002", "PRO003", "PRO004", "PRO005"),
+            rows.stream().map(iuh.fit.laven.service.UserEventService.RankedProduct::productId).toList());
+        assertTrue(rows.stream().allMatch(row -> row.score() == 0));
+        category.setStatus(false);
+        em.flush();
+        assertTrue(userEvents.featured(null).isEmpty());
+    }
+
+    @Test void userEventWritesParticipateInCallerRollback() {
+        seedOrders(1);
+        userEvents.record("USR2026112800000001", "PRO001", UserEvent.Type.VIEW);
+        userEvents.recordPurchase("USR2026112800000001", "PRO001", "ORD0000000000000000");
+        assertEquals(2, userEventRepository.count());
+        org.springframework.test.context.transaction.TestTransaction.flagForRollback();
+        org.springframework.test.context.transaction.TestTransaction.end();
+        org.springframework.test.context.transaction.TestTransaction.start();
+        assertEquals(0, userEventRepository.count());
+    }
     private CatalogFilter filter(List<String> sizes, List<String> colors, Integer min, Integer max,
                                  Boolean onSale, String sort, int page, int pageSize) {
         return new CatalogFilter(null, null, null, null, sizes, colors, null, null, null, null,

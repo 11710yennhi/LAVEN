@@ -9,6 +9,15 @@ import java.time.LocalDateTime;
     @Index(name = "ix_events_user_time", columnList = "userId,createdAt")
 }, uniqueConstraints = @UniqueConstraint(name = "uq_event_purchase", columnNames = {"purchaseOrderId", "productId"}))
 public class UserEvent {
+    protected UserEvent() {}
+
+    public UserEvent(User user, Product product, Type eventType, LocalDateTime createdAt) {
+        this.user = user;
+        this.product = product;
+        this.eventType = eventType;
+        this.createdAt = createdAt;
+    }
+
     public enum Type { VIEW, ADD_TO_CART, PURCHASE }
 
     @Id @GeneratedValue(strategy = GenerationType.IDENTITY)
