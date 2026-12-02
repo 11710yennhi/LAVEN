@@ -182,6 +182,7 @@ public class OrderService {
         String qrCodeUrl = generateVietQrCodeUrl(amount, transferContent);
         return PaymentQrResponse.builder()
                 .orderId(order.getOrderId())
+                .bankId(vietQrBankId)
                 .bankName(vietQrBankName)
                 .bankAccount(vietQrAccountNumber)
                 .accountName(vietQrAccountName)

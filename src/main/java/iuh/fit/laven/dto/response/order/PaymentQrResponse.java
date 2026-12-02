@@ -10,6 +10,7 @@ import lombok.*;
 @AllArgsConstructor
 public class PaymentQrResponse {
     private String orderId;
+    private String bankId;
     private String bankName;
     private String bankAccount;
     private String accountName;
