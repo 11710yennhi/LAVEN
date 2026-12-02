@@ -45,7 +45,7 @@
             <version>1.14.1</version>
         </dependency>
 
-        <!-- Tài liệu API: /swagger-ui.html (chỉ ADMIN) -->
+        <!-- Tài liệu API: /swagger-ui.html -->
         <dependency>
             <groupId>org.springdoc</groupId>
             <artifactId>springdoc-openapi-starter-webmvc-ui</artifactId>
