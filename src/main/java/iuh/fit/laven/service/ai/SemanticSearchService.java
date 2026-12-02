@@ -5,8 +5,10 @@ import iuh.fit.laven.dto.response.SalePriceRange;
 import iuh.fit.laven.dto.response.ai.SemanticSearchResponse;
 import iuh.fit.laven.dto.response.ai.SemanticSearchResponse.Item;
 import iuh.fit.laven.exception.AppException;
+import iuh.fit.laven.model.Category;
 import iuh.fit.laven.model.ColorStock;
 import iuh.fit.laven.model.Product;
+import iuh.fit.laven.repository.CategoryRepository;
 import iuh.fit.laven.repository.ColorStockRepository;
 import iuh.fit.laven.repository.ProductRepository;
 import iuh.fit.laven.repository.VariantRepository;
@@ -23,7 +25,9 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 
+import java.text.Normalizer;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -53,6 +57,7 @@ public class SemanticSearchService {
     private final PromotionService promotionService;
     private final ProductDocumentMapper mapper;
     private final ProductIndexService indexService;
+    private final CategoryRepository categoryRepository;
     private final double minSimilarity;
 
     public SemanticSearchService(VectorStore vectorStore,
@@ -64,6 +69,7 @@ public class SemanticSearchService {
                                  PromotionService promotionService,
                                  ProductDocumentMapper mapper,
                                  ProductIndexService indexService,
+                                 CategoryRepository categoryRepository,
                                  @Value("${app.ai.min-similarity:0.55}") double minSimilarity) {
         this.vectorStore = vectorStore;
         this.productRepository = productRepository;
@@ -74,6 +80,7 @@ public class SemanticSearchService {
         this.promotionService = promotionService;
         this.mapper = mapper;
         this.indexService = indexService;
+        this.categoryRepository = categoryRepository;
         this.minSimilarity = minSimilarity;
     }
 
@@ -115,6 +122,36 @@ public class SemanticSearchService {
 
         // Fallback: chưa có chỉ mục, lỗi AI hoặc không có kết quả đủ giống → tìm từ khóa hiện có
         return new SemanticSearchResponse(text, true, keywordSearch(text, category, minPrice, maxPrice, limit));
+    }
+
+    /**
+     * Dùng cho trang "Tìm kiếm thông minh" (AiSearchController). Chatbot vẫn gọi searchWithScore, không bị ảnh hưởng.
+     * - Kết quả tìm theo nghĩa (độ giống ≥ ngưỡng) đứng trước, xếp theo độ giống giảm dần, có score.
+     * - Chưa đủ topK thì bổ sung bằng tìm từ khóa (tên, thương hiệu, mã, xuất xứ, chất liệu và tên danh mục),
+     *   bỏ sản phẩm trùng, vẫn áp dụng bộ lọc loại và khoảng giá; kết quả bổ sung không có score.
+     * Ví dụ: "vali", "Vali", "Va li" đều ra đủ topK sản phẩm thay vì 0–5 tùy cách viết.
+     */
+    public SemanticSearchResponse searchForSearchPage(String query, String categoryId,
+                                                      Integer minPrice, Integer maxPrice, Integer topK) {
+        String text = query == null ? "" : query.trim();
+        if (text.isEmpty()) {
+            throw new AppException(HttpStatus.BAD_REQUEST, "Nội dung tìm kiếm không được rỗng");
+        }
+        validatePriceRange(minPrice, maxPrice);
+        int limit = normalizeTopK(topK, DEFAULT_TOP_K);
+        String category = blankToNull(categoryId);
+
+        Map<String, Double> scores = vectorSearch(text, category, limit * 3, Set.of());
+        var covers = productImageService.findCoverUrls(List.copyOf(scores.keySet()));
+        List<Item> items = new ArrayList<>(toItems(scores, minPrice, maxPrice, limit, covers));
+        // keywordFallback = true khi không có kết quả nào từ tìm theo nghĩa (giữ ý nghĩa cũ của trường này)
+        boolean noSemanticResult = items.isEmpty();
+        if (items.size() < limit) {
+            Set<String> seen = new HashSet<>();
+            items.forEach(item -> seen.add(item.getProduct().getProductId()));
+            items.addAll(keywordSupplement(text, category, minPrice, maxPrice, limit - items.size(), seen));
+        }
+        return new SemanticSearchResponse(text, noSemanticResult, items);
     }
 
     public List<Item> similarWithScore(String productId, Integer topK) {
@@ -212,6 +249,70 @@ public class SemanticSearchService {
                 .filter(Objects::nonNull)
                 .limit(limit)
                 .toList();
+    }
+
+    /** Bổ sung kết quả theo từ khóa cho searchForSearchPage, bỏ sản phẩm đã có trong seen. */
+    private List<Item> keywordSupplement(String query, String categoryId, Integer minPrice, Integer maxPrice,
+                                         int needed, Set<String> seen) {
+        // 1. Khớp chữ: mã, thương hiệu, tên, xuất xứ, chất liệu (giống tìm từ khóa hiện có)
+        List<Product> candidates = new ArrayList<>(
+                productService.search(query, categoryId, null, null, null, null, null, null, false));
+        // 2. Khớp tên danh mục đang kinh doanh; nếu khách đã chọn loại thì chỉ lấy đúng loại đó
+        for (String matchedCategoryId : matchCategoryIds(query)) {
+            if (categoryId == null || categoryId.equals(matchedCategoryId)) {
+                candidates.addAll(productService.search(null, matchedCategoryId, null, null, null, null, null, null, false));
+            }
+        }
+        List<Product> fresh = new ArrayList<>();
+        for (Product product : candidates) {
+            if (ProductIndexService.isSelling(product) && seen.add(product.getProductId())) {
+                fresh.add(product);
+            }
+        }
+        if (fresh.isEmpty()) {
+            return List.of();
+        }
+        List<ScopedPromotion> actives = promotionService.loadActiveProductPromotions();
+        var covers = productImageService.findCoverUrls(fresh.stream().map(Product::getProductId).toList());
+        List<Item> result = new ArrayList<>();
+        for (Product product : fresh) {
+            Item item = toItem(product, null, actives, minPrice, maxPrice, covers.get(product.getProductId()));
+            if (item != null) {
+                result.add(item);
+                if (result.size() == needed) {
+                    break;
+                }
+            }
+        }
+        return result;
+    }
+
+    /**
+     * Mã các danh mục đang kinh doanh khớp câu tìm, so sánh sau khi bỏ dấu, khoảng trắng, không phân biệt hoa thường.
+     * Câu tìm chứa tên danh mục ("vali nhẹ" → Vali) hoặc là phần đầu tên danh mục, từ 3 ký tự ("tui" → Túi xách).
+     */
+    private List<String> matchCategoryIds(String query) {
+        String key = normalizeText(query);
+        if (key.isEmpty()) {
+            return List.of();
+        }
+        return categoryRepository.findByStatusTrueOrderByCategoryNameAsc().stream()
+                .filter(c -> {
+                    String name = normalizeText(c.getCategoryName());
+                    return !name.isEmpty() && (key.contains(name) || (key.length() >= 3 && name.startsWith(key)));
+                })
+                .map(Category::getCategoryId)
+                .toList();
+    }
+
+    /** "Va li" → "vali", "Túi xách" → "tuixach". */
+    static String normalizeText(String value) {
+        if (value == null) {
+            return "";
+        }
+        String text = Normalizer.normalize(value, Normalizer.Form.NFD).replaceAll("\\p{M}", "")
+                .replace('đ', 'd').replace('Đ', 'D');
+        return text.toLowerCase().replaceAll("[^a-z0-9]", "");
     }
 
     /**

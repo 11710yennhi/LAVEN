@@ -27,7 +27,8 @@ public class AiSearchController {
     /** Ví dụ: /api/public/ai/search?query=vali nhẹ đi công tác 3 ngày&maxPrice=3000000 */
     @GetMapping("/ai/search")
     public SemanticSearchResponse search(@Valid @ModelAttribute SemanticSearchRequest request) {
-        return semanticSearchService.searchWithScore(request.getQuery(), request.getCategoryId(),
+        // Trang tìm kiếm: theo nghĩa trước, chưa đủ thì bổ sung tìm từ khóa (chatbot vẫn dùng searchWithScore)
+        return semanticSearchService.searchForSearchPage(request.getQuery(), request.getCategoryId(),
                 request.getMinPrice(), request.getMaxPrice(), request.getTopK());
     }
 
