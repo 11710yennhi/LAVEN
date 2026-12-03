@@ -37,7 +37,8 @@ public interface CatalogRepository extends JpaRepository<Product, String> {
          OR LOWER(p.productName) LIKE :#{#q.values.keyword} ESCAPE '!'
          OR LOWER(p.brand) LIKE :#{#q.values.keyword} ESCAPE '!'
          OR LOWER(p.origin) LIKE :#{#q.values.keyword} ESCAPE '!'
-         OR LOWER(p.material) LIKE :#{#q.values.keyword} ESCAPE '!')
+         OR LOWER(p.material) LIKE :#{#q.values.keyword} ESCAPE '!'
+         OR LOWER(CONCAT_WS(' ', c.categoryName, p.brand, p.productName)) LIKE :#{#q.values.keyword} ESCAPE '!')
         AND (:#{#q.active.contains('variant')} = FALSE OR EXISTS (
          SELECT 1 FROM variants v WHERE v.productId = p.productId
          AND (:#{#q.active.contains('sizes')} = FALSE OR LOWER(v.size) IN (:#{#q.values.sizes}))
